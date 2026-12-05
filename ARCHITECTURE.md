@@ -73,7 +73,7 @@ Use this snapshot as the first import input. The original design also identifies
 
 | Layer | Inputs and outputs |
 | --- | --- |
-| Bronze | Discover match IDs from `matches/43/106.json` and ingest only their event, lineup, and available 360 files. Preserve the unmodified JSON files and load replayable JSON payloads into `raw`. Record source revision or content checksums, file paths, and batch ID. |
+| Bronze | Discover match IDs from `matches/43/106.json` and ingest only their event, lineup, and available 360 files. Preserve the unmodified JSON files and load replayable JSON payloads into `raw`. Record the source revision, file paths, and batch ID. |
 | Silver | Normalize nested records with Python and Pandas. Preserve provider identifiers, match stage, event index, period, timestamps, participants, and source coordinates. Derive player appearance intervals from lineup and event data. Attach 360 frames to event IDs when available. |
 | Gold | Derive player and team match facts, tournament totals, percentile cohorts, and approved spatial views from normalized data. Use the same published relation and metric contracts for an initial Python/Pandas build and the target dbt Core models. Record the dataset revision and metric catalog version used to build each published release. |
 | Knowledge corpus | Ingest permitted match reports, tactical analyses, profiles, and terminology with source URL, title, publisher, document revision, and applicable entity and tournament tags. Keep source attribution with each chunk. |
