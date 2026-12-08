@@ -8,6 +8,21 @@ This repository builds an analytics platform for the 2022 FIFA World Cup using S
 - If the local raw-data README is missing, consult the upstream StatsBomb README and documentation under `open-data-master/open-data-master/`.
 - Keep `open-data-master/` and `data/raw/` out of Git. Check the staged files before committing ingestion or documentation changes.
 
+## Review after coding
+
+After every code change, including notebook code, use both skills in this order before finishing or committing.
+
+1. Apply [deslop](.agents/skills/deslop/SKILL.md) to the diff and make any needed cleanup.
+2. Apply [thermo-nuclear-code-quality-review](.agents/skills/thermo-nuclear-code-quality-review/SKILL.md) to the resulting diff. Fix issues within scope and rerun the relevant checks.
+
+## Planning and specs
+
+When asked to create an implementation plan for a task or feature:
+
+1. Create a GitHub issue as a high-level ticket summarizing the goal, scope, and acceptance criteria. Keep detailed implementation checklists and technical breakdowns out of the issue body.
+2. Apply [write-spec](.agents/skills/write-spec/SKILL.md) to write the detailed specification in `docs/specs/issue-<number>.md` (using the created GitHub issue number).
+3. Link `docs/specs/issue-<number>.md` from the GitHub issue, and verify both follow [write-spec](.agents/skills/write-spec/SKILL.md).
+
 ## Branches and pull requests
 
 For each significant code change, including a new feature, substantive bug fix, refactor, or schema change:

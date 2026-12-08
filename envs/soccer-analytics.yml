@@ -1,0 +1,13 @@
+name: soccer-analytics
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.13
+  - jupyterlab
+  - ipykernel
+  - matplotlib
+  - numpy
+  - pandas
+  - seaborn>=0.13
+  - scikit-learn
