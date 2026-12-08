@@ -8,6 +8,10 @@ This repository builds an analytics platform for the 2022 FIFA World Cup using S
 - If the local raw-data README is missing, consult the upstream StatsBomb README and documentation under `open-data-master/open-data-master/`.
 - Keep `open-data-master/` and `data/raw/` out of Git. Check the staged files before committing ingestion or documentation changes.
 
+## Code comments
+
+- Always write short, natural code comments for non-obvious coding logic (such as why a particular approach is taken, edge cases, or invariants) instead of restating what the code already shows.
+
 ## Review after coding
 
 After every code change, including notebook code, use both skills in this order before finishing or committing.
@@ -29,4 +33,14 @@ For each significant code change, including a new feature, substantive bug fix, 
 
 1. Create a dedicated branch from `main` before making changes. Use a lowercase, hyphenated name with a prefix such as `feat/player-explorer`, `fix/match-score-aggregation`, or `refactor/event-ingestion`.
 2. Keep the branch focused on one change. Preserve any existing local work and run checks that exercise the changed behavior.
-3. Push the branch and open a pull request targeting `main` for review. Include what changed, why it changed, and how you verified it. Request review before merging.
+3. Push the branch and open a pull request targeting `main` for review. Include what changed, why it changed, and how you verified it. If the PR comes from an issue, link the issue using a closing keyword (such as `Closes #<number>`) so that it closes automatically when merged into `main`. Request review before merging.
+
+## Changelog
+
+When merging a major feature or significant change into `main`:
+
+- Add a timestamped entry to `CHANGELOG.md` explaining:
+  - What changed
+  - Why the change was made
+  - Key design or implementation choices made
+- Do not add changelog entries for minor maintenance such as linting fixes, formatting, or small checks.
