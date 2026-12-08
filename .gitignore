@@ -2,3 +2,8 @@
 /data/raw/
 /.agents/
 /docs/
+.env
+__pycache__/
+*.py[cod]
+
+
