@@ -1,0 +1,96 @@
+{
+  "version": "v1.0.0",
+  "edition": {
+    "competition_id": 43,
+    "season_id": 106,
+    "scope": "period < 5 (regulation and extra time; excludes period-5 penalty shootouts)"
+  },
+  "metrics": {
+    "pass_attempts": {
+      "formula": "COUNT(*) FILTER (WHERE outcome_name IS NULL OR outcome_name IN ('Incomplete', 'Out', 'Pass Offside'))",
+      "excluded_outcomes": ["Unknown", "Injury Clearance"],
+      "unit": "count"
+    },
+    "pass_completion_pct": {
+      "formula": "100.0 * passes_completed / NULLIF(pass_attempts, 0)",
+      "unit": "percent",
+      "null_handling": "NULL when pass_attempts = 0"
+    },
+    "progressive_passes": {
+      "formula": "Completed pass (outcome_name IS NULL) excluding restarts (Free Kick, Corner, Throw-in, Goal Kick, Kick Off) where end_dist_to_goal <= 0.75 * start_dist_to_goal OR (start_x >= 60 AND end_x - start_x >= 10)",
+      "goal_center": [120, 40],
+      "excluded_pass_types": ["Free Kick", "Corner", "Throw-in", "Goal Kick", "Kick Off"],
+      "unit": "count"
+    },
+    "key_passes": {
+      "formula": "COUNT(*) FILTER (WHERE shot_assist OR goal_assist) over period < 5",
+      "unit": "count"
+    },
+    "xa": {
+      "formula": "SUM(COALESCE(s.statsbomb_xg, 0)) joining passes.assisted_shot_id = shots.event_id over period < 5",
+      "unit": "expected_assists"
+    },
+    "npxg": {
+      "formula": "SUM(statsbomb_xg) FILTER (WHERE shot_type_name <> 'Penalty') over period < 5",
+      "unit": "expected_goals"
+    },
+    "np_goals": {
+      "formula": "COUNT(*) FILTER (WHERE outcome_name = 'Goal' AND shot_type_name <> 'Penalty') over period < 5",
+      "unit": "count"
+    },
+    "goals_minus_xg": {
+      "formula": "shot_goals - xg over period < 5",
+      "unit": "goals"
+    },
+    "tackles_interceptions": {
+      "formula": "COUNT(*) FILTER (WHERE (type_id = 4 AND payload->'duel'->'type'->>'name' = 'Tackle') OR type_id = 10) over period < 5",
+      "unit": "count"
+    },
+    "possession_events_share": {
+      "formula": "100.0 * COUNT(*) FILTER (WHERE possession_team_id = team_id) / NULLIF(COUNT(*), 0) over period < 5",
+      "unit": "percent"
+    },
+    "per90_rates": {
+      "formula": "90.0 * SUM(stat) / NULLIF(SUM(minutes_played), 0)",
+      "null_handling": "NULL when minutes_played = 0"
+    },
+    "positional_percentiles": {
+      "formula": "PERCENT_RANK() OVER (PARTITION BY competition_id, season_id, role_bucket ORDER BY metric_per90)",
+      "eligible_scope": "minutes_played > 0",
+      "null_handling": "NULL when minutes_played = 0"
+    }
+  },
+  "role_buckets": {
+    "GK": ["Goalkeeper"],
+    "DF": [
+      "Center Back",
+      "Left Back",
+      "Right Back",
+      "Left Wing Back",
+      "Right Wing Back",
+      "Left Center Back",
+      "Right Center Back"
+    ],
+    "MF": [
+      "Defensive Midfield",
+      "Center Midfield",
+      "Left Midfield",
+      "Right Midfield",
+      "Left Defensive Midfield",
+      "Right Defensive Midfield",
+      "Left Center Midfield",
+      "Right Center Midfield",
+      "Center Attacking Midfield",
+      "Left Attacking Midfield",
+      "Right Attacking Midfield"
+    ],
+    "FW": [
+      "Center Forward",
+      "Left Wing",
+      "Right Wing",
+      "Left Center Forward",
+      "Right Center Forward",
+      "Secondary Striker"
+    ]
+  }
+}
