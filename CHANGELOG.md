@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-08 17:18 (-06:00) — Phase 1 (Gold): Analytics Schema, Metric Catalog & Core-to-Analytics Build (#7)
+
+### What changed
+- Added [catalog.json](data/metrics/catalog.json) (`v1.0.0`) defining exact formulas, exclusions, null handling, and `GK`/`DF`/`MF`/`FW` role-bucket mappings.
+- Added [003_create_analytics_schema.sql](data/migrations/003_create_analytics_schema.sql) creating the `analytics` PostgreSQL schema, 4 summary tables (`player_match_stats`, `team_match_stats`, `player_stats`, `team_stats`), 3 curated views (`v_shots`, `v_passes`, `v_match_timeline`), and indexes.
+- Added [build_analytics.py](data/ingestion/build_analytics.py) to compute and atomically load `analytics.*` from `core.*` with reconciliation checks.
+- Added [test_analytics_build.py](tests/test_analytics_build.py) with unit tests for metric helpers and live PostgreSQL parity checks against `core.*` and `#2` baselines.
+
+### Why
+- Complete the Phase 1 Gold (`analytics`) layer in PostgreSQL so UI explorers and the Phase 2 Text-to-SQL AI Analyst share one versioned, reconciled set of metrics and approved relations.
+
+### Key design & implementation choices
+- **Pass completion denominator:** Excluded `Unknown` (`394`) and `Injury Clearance` (`42`) passes from `pass_attempts` (`68,079` attempts, `56,346` completed) so fair-play stoppages and unrecorded outcomes do not penalize completion percentage.
+- **Progressive passes & chance creation:** Defined progressive passes geometrically (`25%` closer to `(120, 40)` or `>= 10` yards forward in the opponent's half, excluding set-piece restarts) and computed `xa` by joining `assisted_shot_id` to `core.shots.statsbomb_xg`.
+- **Unfiltered positional percentiles:** Computed `PERCENT_RANK()` per `(competition_id, season_id, role_bucket)` across all players with `minutes_played > 0` without a minimum-minutes cutoff.
+- **SQL-native build:** Executed aggregations and window functions directly in PostgreSQL, reusing `analytics.v_shots` and `analytics.v_passes` to avoid duplicating metric logic.
+
 ## 2026-12-08 13:50 (-06:00) — Phase 1 (Silver): Core PostgreSQL Schema & Raw-to-Core Normalization (#5)
 
 ### What changed
