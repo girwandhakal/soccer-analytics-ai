@@ -21,11 +21,36 @@ def _read_env_var(env_file: Path, key: str) -> str | None:
     return None
 
 
+def resolve_env(
+    key: str,
+    default: str | None = None,
+    env_file: Path = DEFAULT_ENV_FILE,
+) -> str | None:
+    """Resolve a configuration value from environment variables or .env."""
+    return os.environ.get(key) or _read_env_var(env_file, key) or default
+
+
 def resolve_dsn(dsn: str | None = None, env_file: Path = DEFAULT_ENV_FILE) -> str:
     """Resolve the PostgreSQL DSN from an argument, environment, or .env file."""
-    resolved = dsn or os.environ.get("DATABASE_URL") or _read_env_var(env_file, "DATABASE_URL")
+    resolved = dsn or resolve_env("DATABASE_URL", env_file=env_file)
     if not resolved:
         raise ValueError(
             "PostgreSQL connection string not found. Pass --dsn or set DATABASE_URL."
+        )
+    return resolved
+
+
+def resolve_analyst_dsn(
+    dsn: str | None = None, env_file: Path = DEFAULT_ENV_FILE
+) -> str:
+    """Resolve the analyst DSN, preferring ANALYST_DATABASE_URL over DATABASE_URL."""
+    resolved = (
+        dsn
+        or resolve_env("ANALYST_DATABASE_URL", env_file=env_file)
+        or resolve_env("DATABASE_URL", env_file=env_file)
+    )
+    if not resolved:
+        raise ValueError(
+            "PostgreSQL connection string not found. Set ANALYST_DATABASE_URL or DATABASE_URL."
         )
     return resolved
