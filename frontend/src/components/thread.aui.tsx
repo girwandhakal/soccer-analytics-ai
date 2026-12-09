@@ -293,13 +293,13 @@ const AssistantMessage: FC = () => {
     ReasoningGroup,
   } = useContext(ThreadComponentsContext);
   const thinkingLabel = useAuiState((s) => {
-    const { runState, metadata, parts } = s.message;
+    const { status, metadata, parts } = s.message;
     const activeStage = metadata.custom.activeStage;
     // The answer itself signals progress once the writing phase begins.
     if (
-      runState !== "in-progress" ||
+      status?.type !== "running" ||
       activeStage === "Writing answer" ||
-      parts.some((part) => part.type === "text")
+      parts.some((part) => part.type === "text" && part.text.trim() !== "")
     ) {
       return null;
     }
