@@ -229,24 +229,30 @@
 @custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));
 
 .thinking-activity {
-  display: flex;
-  gap: 2px;
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
   color: var(--color-primary);
 }
 
 .thinking-activity > i {
-  width: 4px;
-  height: 4px;
+  --dot-angle: 0deg;
+  position: absolute;
+  inset: 6px;
   border-radius: 50%;
   background: currentColor;
+  transform: rotate(var(--dot-angle)) translateY(-5px);
 }
+
+.thinking-activity > i:nth-child(2) { --dot-angle: 120deg; }
+.thinking-activity > i:nth-child(3) { --dot-angle: 240deg; }
 
 @media (prefers-reduced-motion: no-preference) {
   .thinking-activity > i {
-    animation: thinking-beat 1.2s ease-in-out infinite;
+    animation: thinking-orbit 1.65s cubic-bezier(0.32, 0.72, 0.25, 1.12) infinite;
   }
-  .thinking-activity > i:nth-child(2) { animation-delay: 120ms; }
-  .thinking-activity > i:nth-child(3) { animation-delay: 240ms; }
 
   .thinking-stage-label {
     display: inline-block;
@@ -261,9 +267,12 @@
   }
 }
 
-@keyframes thinking-beat {
-  0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
-  28% { transform: translateY(-2px); opacity: 1; }
+@keyframes thinking-orbit {
+  /* Hold each stop briefly so the three dots move in distinct beats. */
+  0%, 12% { transform: rotate(var(--dot-angle)) translateY(-5px); }
+  33%, 45% { transform: rotate(calc(var(--dot-angle) + 120deg)) translateY(-5px); }
+  66%, 78% { transform: rotate(calc(var(--dot-angle) + 240deg)) translateY(-5px); }
+  100% { transform: rotate(calc(var(--dot-angle) + 360deg)) translateY(-5px); }
 }
 
 @keyframes thinking-label-in {
