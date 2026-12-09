@@ -37,7 +37,7 @@ const VisualResponseToolUI = makeAssistantToolUI<VisualToolArgs, unknown>({
     if (!charts.length) return null;
 
     return (
-      <div className="my-2 flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-1 duration-200">
+      <div className="my-2 flex flex-col gap-3 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
         {charts.map((chart) => {
           const dataset = datasetMap.get(chart.data_source);
           if (!dataset) return null;
@@ -48,22 +48,11 @@ const VisualResponseToolUI = makeAssistantToolUI<VisualToolArgs, unknown>({
   },
 });
 
-const MIN_STAGE_DURATION_MS = 450;
-
-function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal?.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-}
+const previousStageLabels: Partial<Record<string, string>> = {
+  "Resolving entities": "Understanding question",
+  "Generating SQL": "Generating query",
+  "Executing SQL": "Checking results",
+};
 
 const STARTER_PROMPTS = [
   "Top 10 goal scorers in the 2022 World Cup",
@@ -90,58 +79,67 @@ function extractLastUserText(
 function formatStageLabels(stages: Map<string, StageEntry>): string {
   const lines: string[] = [];
   for (const { label, phase } of stages.values()) {
-    lines.push(phase === "start" ? `• ${label}...` : `✓ ${label}`);
+    const task = previousStageLabels[label] ?? label;
+    lines.push(phase === "start" ? `• ${task}` : `✓ ${task}`);
   }
   return lines.join("\n\n");
 }
 
-function buildStreamParts(
+function buildStreamUpdate(
   stages: Map<string, StageEntry>,
-  visuals: SSEVisualsEvent | null,
+  visualPart: ReturnType<typeof buildVisualPart>,
   answerText: string,
-  opts: { reasoningDone: boolean; textDone: boolean },
-): NonNullable<ChatModelRunResult["content"]>[number][] {
+  stageLabel: string,
+  complete = false,
+): ChatModelRunResult {
   const parts: NonNullable<ChatModelRunResult["content"]>[number][] = [];
 
   if (stages.size > 0) {
     parts.push({
       type: "reasoning",
       text: formatStageLabels(stages),
-      status: opts.reasoningDone ? { type: "complete" } : { type: "running" },
+      status: complete ? { type: "complete" } : { type: "running" },
     });
   }
 
-  if (visuals && visuals.charts.length > 0 && visuals.datasets.length > 0) {
-    const visArgs: VisualToolArgs = {
-      charts: visuals.charts,
-      datasets: visuals.datasets,
-    };
-    parts.push({
-      type: "tool-call",
-      toolCallId: "visual_response_001",
-      toolName: "visual_response",
-      args: visArgs,
-      argsText: JSON.stringify(visArgs),
-      result: { rendered: visuals.charts.length },
-    });
-  }
+  if (visualPart) parts.push(visualPart);
 
   if (answerText) {
     parts.push({
       type: "text",
       text: answerText,
-      status: opts.textDone ? { type: "complete" } : { type: "running" },
+      status: complete ? { type: "complete" } : { type: "running" },
     });
   }
 
-  return parts;
+  return {
+    content: parts,
+    metadata: { custom: { activeStage: complete ? null : stageLabel } },
+  };
+}
+
+function buildVisualPart(visuals: SSEVisualsEvent, turnId: string) {
+  if (!visuals.charts.length || !visuals.datasets.length) return;
+  const args: VisualToolArgs = { charts: visuals.charts, datasets: visuals.datasets };
+  return {
+    type: "tool-call" as const,
+    toolCallId: `visual_response_${turnId}`,
+    toolName: "visual_response",
+    args,
+    argsText: JSON.stringify(args),
+    result: { rendered: visuals.charts.length },
+  };
 }
 
 export function AnalystChat() {
-  const conversationIdRef = useRef<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
-  const [liveStage, setLiveStage] = useState<string | null>(null);
+  const handleReset = useCallback(() => setResetKey((key) => key + 1), []);
+  return <ChatSession key={resetKey} onReset={handleReset} />;
+}
 
+function ChatSession({ onReset }: { onReset: () => void }) {
+  // A new runtime also needs its own server conversation, even if the old turn is still unwinding.
+  const conversationIdRef = useRef<string | null>(null);
   const adapter = useMemo<ChatModelAdapter>(
     () => ({
       async *run({ messages, abortSignal }): AsyncGenerator<ChatModelRunResult> {
@@ -151,139 +149,63 @@ export function AnalystChat() {
           return;
         }
 
-        setLiveStage("Resolving entities");
+        let stageLabel = "Understanding question";
+        const stages = new Map<string, StageEntry>([
+          ["resolving_entities", { label: stageLabel, phase: "start" }],
+        ]);
+        let visualPart: ReturnType<typeof buildVisualPart>;
+        let answerText = "";
+        yield buildStreamUpdate(stages, visualPart, answerText, stageLabel);
 
-        try {
-          if (!conversationIdRef.current) {
-            const created = await createConversation();
-            conversationIdRef.current = created.conversation_id;
-          }
+        if (!conversationIdRef.current) {
+          const created = await createConversation();
+          conversationIdRef.current = created.conversation_id;
+        }
 
-          const clientTurnId = crypto.randomUUID();
-          const stages = new Map<string, StageEntry>();
-          let visuals: SSEVisualsEvent | null = null;
-          let answerText = "";
-          let reasoningDone = false;
-          let stageStartedAt = performance.now();
-
-          const waitMinWindow = (startedAt: number) =>
-            startedAt > 0
-              ? sleepWithAbort(MIN_STAGE_DURATION_MS - (performance.now() - startedAt), abortSignal)
-              : Promise.resolve();
-
-          for await (const ev of streamConversationTurn(
-            conversationIdRef.current,
-            clientTurnId,
-            userMessage,
-            abortSignal,
-          )) {
-            if (ev.event === "progress") {
-              const stageKey = ev.data.stage || ev.data.node || ev.data.label;
-              const phase = ev.data.phase ?? "done";
-              if (phase === "start") {
-                stageStartedAt = performance.now();
-              } else {
-                await waitMinWindow(stageStartedAt);
-              }
-              stages.set(stageKey, {
-                label: ev.data.label,
-                phase,
+        const clientTurnId = crypto.randomUUID();
+        for await (const ev of streamConversationTurn(
+          conversationIdRef.current,
+          clientTurnId,
+          userMessage,
+          abortSignal,
+        )) {
+          let complete = false;
+          switch (ev.event) {
+            case "progress":
+              stageLabel = previousStageLabels[ev.data.label] ?? ev.data.label;
+              stages.set(ev.data.stage || ev.data.node || stageLabel, {
+                label: stageLabel,
+                phase: ev.data.phase ?? "done",
               });
-              setLiveStage(ev.data.label);
-              yield {
-                content: buildStreamParts(stages, visuals, answerText, {
-                  reasoningDone,
-                  textDone: false,
-                }),
-              };
-            } else if (ev.event === "visuals") {
-              await waitMinWindow(stageStartedAt);
-              reasoningDone = true;
-              visuals = ev.data;
-              yield {
-                content: buildStreamParts(stages, visuals, answerText, {
-                  reasoningDone: true,
-                  textDone: false,
-                }),
-              };
-            } else if (ev.event === "answer_start" || ev.event === "text_delta") {
-              if (!reasoningDone) {
-                await waitMinWindow(stageStartedAt);
-              }
-              reasoningDone = true;
-              setLiveStage(null);
-              if (ev.event === "text_delta") {
-                answerText += ev.data.delta;
-              }
-              yield {
-                content: buildStreamParts(stages, visuals, answerText, {
-                  reasoningDone: true,
-                  textDone: false,
-                }),
-              };
-            } else if (ev.event === "response") {
-              const finalPayload = ev.data;
-              if (finalPayload.reasoning_steps.length > 0) {
+              break;
+            case "visuals":
+              visualPart = buildVisualPart(ev.data, clientTurnId);
+              break;
+            case "text_delta":
+              answerText += ev.data.delta;
+              break;
+            case "response":
+              if (ev.data.reasoning_steps.length > 0) {
                 stages.clear();
-                for (const s of finalPayload.reasoning_steps) {
-                  stages.set(s.step, {
-                    label: s.label,
-                    phase: "done",
-                  });
+                for (const { step, label } of ev.data.reasoning_steps) {
+                  stages.set(step, { label, phase: "done" });
                 }
               }
-              if (
-                finalPayload.charts.length > 0 &&
-                finalPayload.datasets.length > 0
-              ) {
-                visuals = {
-                  charts: finalPayload.charts,
-                  datasets: finalPayload.datasets,
-                };
-              }
-              answerText = finalPayload.answer_markdown;
-
-              yield {
-                content: buildStreamParts(stages, visuals, answerText, {
-                  reasoningDone: true,
-                  textDone: true,
-                }),
-              };
-            }
+              // Reuse the live visual so finishing the answer does not reset chart controls.
+              visualPart ??= buildVisualPart(ev.data, clientTurnId);
+              answerText = ev.data.answer_markdown;
+              complete = true;
+              break;
+            default:
+              continue;
           }
-        } finally {
-          setLiveStage(null);
+          yield buildStreamUpdate(stages, visualPart, answerText, stageLabel, complete);
         }
       },
     }),
     [],
   );
 
-  const handleReset = useCallback(() => {
-    conversationIdRef.current = null;
-    setLiveStage(null);
-    setResetKey((k) => k + 1);
-  }, []);
-
-  return (
-    <ChatSession
-      key={resetKey}
-      adapter={adapter}
-      liveStage={liveStage}
-      onReset={handleReset}
-    />
-  );
-}
-
-function ChatSession({
-  adapter,
-  liveStage,
-  onReset,
-}: {
-  adapter: ChatModelAdapter;
-  liveStage: string | null;
-  onReset: () => void;
-}) {
   const runtime = useLocalRuntime(adapter, {
     adapters: {
       suggestion: {
@@ -305,19 +227,11 @@ function ChatSession({
     [onReset],
   );
 
-  const threadComponents = useMemo(
-    () => ({
-      liveStage,
-      ComposerExtra,
-    }),
-    [liveStage, ComposerExtra],
-  );
-
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <VisualResponseToolUI />
       <div className="h-[calc(100dvh-3.5rem)]">
-        <Thread components={threadComponents} />
+        <Thread components={{ ComposerExtra }} />
       </div>
     </AssistantRuntimeProvider>
   );

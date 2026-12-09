@@ -160,6 +160,9 @@ class TestAnalystGraph(unittest.TestCase):
         result = app.invoke({"conversation_id": conv_id, "user_message": "How many passes did Silva make?"})
         self.assertEqual(result["status"], "clarification")
         self.assertIn("multiple players", result["answer_markdown"])
+        self.assertEqual(
+            [step["label"] for step in result["reasoning_steps"]], ["Understanding question"]
+        )
 
     def test_sql_repair_loop_recovers_from_disallowed_table(self) -> None:
         conv_id = str(uuid4())
@@ -180,6 +183,18 @@ class TestAnalystGraph(unittest.TestCase):
         self.assertEqual(result["status"], "answered")
         self.assertEqual(result["repair_attempts"], 1)
         self.assertEqual(len(result["query_rows"]), 3)
+        self.assertEqual(
+            [step["label"] for step in result["reasoning_steps"]],
+            [
+                "Understanding question",
+                "Generating query",
+                "Checking results",
+                "Retrying query",
+                "Checking results",
+                "Preparing visualization",
+                "Writing answer",
+            ],
+        )
 
     def test_cli_trace_streams_node_updates(self) -> None:
         conv_id = str(uuid4())
@@ -201,6 +216,10 @@ class TestAnalystGraph(unittest.TestCase):
 
         trace_output = buf.getvalue()
         self.assertEqual(result["status"], "answered")
+        self.assertEqual(
+            [step["label"] for step in result["reasoning_steps"]],
+            ["Understanding question", "Generating query", "Checking results", "Writing answer"],
+        )
         for node in ("load_session", "plan_and_resolve", "generate_sql", "execute_sql", "synthesize_answer", "save_turn", "total"):
             self.assertIn(f"[TRACE] {node}", trace_output)
 

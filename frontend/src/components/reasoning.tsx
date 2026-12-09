@@ -187,7 +187,7 @@ function ReasoningTrigger({
     <CollapsibleTrigger
       data-slot="reasoning-trigger"
       className={cn(
-        "aui-reasoning-trigger group/trigger text-muted-foreground hover:text-foreground flex max-w-[75%] origin-left items-center gap-2 py-1.5 text-sm transition-[color,scale] active:scale-[0.98]",
+        "aui-reasoning-trigger group/trigger flex w-full items-center gap-2 rounded-sm py-1 text-left text-sm text-muted-foreground transition-colors duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transition-none",
         className,
       )}
       {...props}
@@ -196,17 +196,19 @@ function ReasoningTrigger({
         data-slot="reasoning-trigger-icon"
         className={cn(
           "aui-reasoning-trigger-icon size-4 shrink-0 transition-colors",
-          active && "animate-pulse text-primary",
+          active && "text-primary",
         )}
       />
       <span
         data-slot="reasoning-trigger-label"
-        className={cn(
-          "aui-reasoning-trigger-label-wrapper inline-block leading-none tabular-nums",
-          active && "shimmer motion-reduce:animate-none",
-        )}
+        className="aui-reasoning-trigger-label-wrapper min-w-0 flex-1 leading-5 tabular-nums"
       >
-        {label}
+        <span
+          key={typeof label === "string" ? label : undefined}
+          className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200"
+        >
+          {label}
+        </span>
         {durationText}
       </span>
       <ChevronDownIcon
@@ -245,7 +247,7 @@ function ReasoningContent({
       )}
       {...props}
     >
-      <ReasoningFade side="top" />
+      {isPreview ? <ReasoningFade side="top" /> : null}
       {children}
       {isPreview ? <ReasoningFade /> : null}
     </CollapsibleContent>
@@ -310,17 +312,12 @@ function ReasoningText({
       ref={scrollRef}
       data-slot="reasoning-text"
       className={cn(
-        "aui-reasoning-text relative z-0 max-h-64 overflow-y-auto ps-6 pt-2 pb-2 leading-relaxed text-pretty",
-        "transform-gpu transition-[transform,opacity] ease-[cubic-bezier(0.32,0.72,0,1)]",
+        "aui-reasoning-text relative max-h-64 overflow-y-auto ps-6 py-2 leading-relaxed",
         "motion-reduce:animate-none",
         "group-data-open/collapsible-content:animate-in",
         "group-data-closed/collapsible-content:animate-out",
         "group-data-open/collapsible-content:fade-in-0",
         "group-data-closed/collapsible-content:fade-out-0",
-        "group-data-open/collapsible-content:slide-in-from-top-4",
-        "group-data-closed/collapsible-content:slide-out-to-top-4",
-        "group-data-open/collapsible-content:blur-in-[2px]",
-        "group-data-closed/collapsible-content:blur-out-[2px]",
         "group-data-open/collapsible-content:animation-duration-(--animation-duration)",
         "group-data-closed/collapsible-content:animation-duration-(--animation-duration)",
         className,

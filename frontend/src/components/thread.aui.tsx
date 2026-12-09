@@ -86,7 +86,6 @@ export type ThreadComponents = {
     | ComponentType<PropsWithChildren<{ group: ThreadGroupPart }>>
     | undefined;
   ComposerExtra?: ComponentType | undefined;
-  liveStage?: string | null | undefined;
 };
 
 const baseGroupBy = groupPartByType({
@@ -144,7 +143,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
     >
       <ThreadPrimitive.Viewport
         turnAnchor="top"
-        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-auto scroll-smooth"
+        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-auto"
       >
         <div
           className={cn(
@@ -298,13 +297,13 @@ const AssistantMessage: FC = () => {
     ToolFallback: ToolFallbackComponent = ToolFallback,
     ToolGroup,
     ReasoningGroup,
-    liveStage,
   } = useContext(ThreadComponentsContext);
+  const activeStage = useAuiState((s) => s.message.metadata.custom.activeStage);
 
   return (
     <MessagePrimitive.Root
       data-role="assistant"
-      className="relative -mb-5 pb-5 animate-in fade-in slide-in-from-bottom-1 duration-200"
+      className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200"
     >
       <div className="leading-relaxed text-foreground wrap-break-word">
         <MessagePrimitive.GroupedParts groupBy={messageGroupBy}>
@@ -324,15 +323,15 @@ const AssistantMessage: FC = () => {
                 }
                 const running = part.status.type === "running";
                 const triggerLabel =
-                  running && liveStage ? liveStage : "Reasoning";
+                  running && typeof activeStage === "string" ? activeStage : "Thinking";
                 return (
-                  <ReasoningRoot streaming={running}>
+                  <ReasoningRoot>
                     <ReasoningTrigger
                       active={running}
                       label={triggerLabel}
                       duration={reasoningDuration(part.timing)}
                     />
-                    <ReasoningContent aria-busy={running}>
+                    <ReasoningContent>
                       <ReasoningText>{children}</ReasoningText>
                     </ReasoningContent>
                   </ReasoningRoot>
@@ -347,10 +346,10 @@ const AssistantMessage: FC = () => {
               case "indicator":
                 return (
                   <span
-                    className="inline-block py-1 text-sm text-muted-foreground shimmer"
-                    aria-label="Working"
+                    className="inline-block py-1 text-sm text-muted-foreground shimmer motion-reduce:animate-none"
+                    role="status"
                   >
-                    {liveStage || "Thinking"}
+                    Thinking
                   </span>
                 );
               default:
@@ -361,8 +360,10 @@ const AssistantMessage: FC = () => {
         <MessageError />
       </div>
 
-      <div className="mt-1.5 flex items-center">
-        <AssistantActionBar />
+      <div className="mt-1 flex h-6 items-center">
+        <AuiIf condition={(s) => s.message.runState !== "in-progress"}>
+          <AssistantActionBar />
+        </AuiIf>
       </div>
     </MessagePrimitive.Root>
   );
@@ -370,13 +371,12 @@ const AssistantMessage: FC = () => {
 
 const AssistantActionBar: FC = () => (
   <ActionBarPrimitive.Root
-    hideWhenRunning
-    autohide="not-last"
+    autohide="never"
     className="flex gap-1 text-muted-foreground"
   >
     <ActionBarPrimitive.Copy render={<TooltipIconButton tooltip="Copy" />}>
       <AuiIf condition={(s) => s.message.isCopied}>
-        <CheckIcon className="size-3.5" />
+        <CheckIcon className="size-3.5 text-primary motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" />
       </AuiIf>
       <AuiIf condition={(s) => !s.message.isCopied}>
         <CopyIcon className="size-3.5" />
