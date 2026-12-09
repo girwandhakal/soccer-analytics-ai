@@ -8,6 +8,7 @@ from backend.api.schemas import ChartSpec, DatasetColumn, DatasetSpec
 from backend.api.visuals import (
     ChartValidationError,
     build_visual_payload,
+    summarize_dataset_for_planner,
     validate_charts_against_datasets,
 )
 
@@ -123,3 +124,94 @@ class TestVisualContracts(unittest.TestCase):
         )
         self.assertEqual(radar_charts[0].type, "radar_chart")
         self.assertEqual(radar_charts[0].category_key, "player_name")
+
+    def test_validates_advanced_chart_types_and_summarizes_dataset(self) -> None:
+        ds = DatasetSpec(
+            id="players_001",
+            title="Attacking Rates",
+            columns=[
+                DatasetColumn(key="player_name", label="Player", type="string"),
+                DatasetColumn(key="npxg_per90", label="npxG / 90", type="number"),
+                DatasetColumn(key="xa_per90", label="xA / 90", type="number"),
+                DatasetColumn(key="xg_per90_pct_rank", label="xG %ile", type="number"),
+                DatasetColumn(key="xa_per90_pct_rank", label="xA %ile", type="number"),
+                DatasetColumn(key="progressive_passes_per90_pct_rank", label="Prog %ile", type="number"),
+                DatasetColumn(key="minutes_played", label="Minutes", type="number"),
+            ],
+            rows=[
+                {
+                    "player_name": "Lionel Messi",
+                    "npxg_per90": 0.65,
+                    "xa_per90": 0.42,
+                    "xg_per90_pct_rank": 96,
+                    "xa_per90_pct_rank": 95,
+                    "progressive_passes_per90_pct_rank": 92,
+                    "minutes_played": 690,
+                },
+                {
+                    "player_name": "Kylian Mbappé",
+                    "npxg_per90": 0.72,
+                    "xa_per90": 0.31,
+                    "xg_per90_pct_rank": 98,
+                    "xa_per90_pct_rank": 88,
+                    "progressive_passes_per90_pct_rank": 74,
+                    "minutes_played": 597,
+                },
+            ],
+        )
+        charts = validate_charts_against_datasets(
+            [
+                ChartSpec(
+                    id="c_quad",
+                    type="quadrant_scatter",
+                    title="Attacking Threat vs Creation",
+                    data_source="players_001",
+                    x_key="npxg_per90",
+                    y_key="xa_per90",
+                    label_key="player_name",
+                    size_key="minutes_played",
+                    highlight_values=["Lionel Messi"],
+                ),
+                ChartSpec(
+                    id="c_pizza",
+                    type="pizza_chart",
+                    title="Messi Percentile Profile",
+                    data_source="players_001",
+                    category_key="player_name",
+                    value_keys=[
+                        "xg_per90_pct_rank",
+                        "xa_per90_pct_rank",
+                        "progressive_passes_per90_pct_rank",
+                    ],
+                ),
+            ],
+            [ds],
+        )
+        self.assertEqual(len(charts), 2)
+
+        summary = summarize_dataset_for_planner(ds)
+        self.assertEqual(summary["row_count"], 2)
+        self.assertEqual(len(summary["sample_rows"]), 2)
+        npxg_col = next(c for c in summary["columns"] if c["key"] == "npxg_per90")
+        self.assertEqual(npxg_col["min"], 0.65)
+        self.assertEqual(npxg_col["max"], 0.72)
+
+        with self.assertRaises(ChartValidationError):
+            validate_charts_against_datasets(
+                [
+                    ChartSpec(
+                        id="c_bad_net",
+                        type="pass_network",
+                        title="Missing secondary",
+                        data_source="players_001",
+                        secondary_data_source="does_not_exist",
+                        x_key="npxg_per90",
+                        y_key="xa_per90",
+                        node_id_key="player_name",
+                        source_key="a",
+                        target_key="b",
+                        weight_key="w",
+                    )
+                ],
+                [ds],
+            )

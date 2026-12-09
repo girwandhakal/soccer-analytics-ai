@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-09 10:08 (-06:00) — Frontend Modernization, Spatial Pitch Visuals & Chart UX (#16, Closes #15)
+
+### What changed
+- Added spatial pitch tools ([backend/tools/spatial.py](backend/tools/spatial.py)) and extended [backend/api/schemas.py](backend/api/schemas.py), [backend/api/visuals.py](backend/api/visuals.py), [backend/agents/state.py](backend/agents/state.py), and [backend/agents/graph.py](backend/agents/graph.py) to support LLM-planned visual responses (`bar_chart`, `quadrant_scatter`, `pizza_chart`, `radar_chart`, `xg_timeline`, `heatmap_matrix`, `shot_map`, `pass_network`, `pitch_heatmap`, `pass_sonar`) with clean figure-name titles and no chart footnotes.
+- Modernized the frontend design system ([layout.tsx](frontend/src/app/layout.tsx), [globals.css](frontend/src/app/globals.css), [site-nav.tsx](frontend/src/components/site-nav.tsx), [thread.aui.tsx](frontend/src/components/thread.aui.tsx)) with `Plus Jakarta Sans` + `JetBrains Mono`, a cool-slate and tactical-emerald palette, frosted sticky navigation, surface-elevation composer focus, and reduced-motion-safe microanimations.
+- Updated [chart-card.tsx](frontend/src/components/charts/chart-card.tsx), [chart-renderer.tsx](frontend/src/components/charts/chart-renderer.tsx), [echarts-options.ts](frontend/src/components/charts/echarts-options.ts), [soccer-pitch.tsx](frontend/src/components/charts/soccer-pitch.tsx), and [pitch-charts.tsx](frontend/src/components/charts/pitch-charts.tsx) with `ChartSkeleton` loading outlines, staggered draw-in animations, dynamic scrollable height for large horizontal bar charts, `confine: true` tooltips, and long-format + adaptive-radius `pizza_chart` support.
+- Removed the redundant "Goals vs xG" chart from [teams/page.tsx](frontend/src/app/teams/page.tsx) and polished explorer/detail pages ([players/[id]/page.tsx](frontend/src/app/players/[id]/page.tsx), [teams/[id]/page.tsx](frontend/src/app/teams/[id]/page.tsx), [matches/page.tsx](frontend/src/app/matches/page.tsx), [matches/[id]/page.tsx](frontend/src/app/matches/[id]/page.tsx)).
+
+### Why
+- Deliver the advanced spatial and statistical visualization engine (#15) alongside a cohesive, modern sports-analytics UI with responsive charts and smooth visual feedback.
+
+### Key design & implementation choices
+- **Dynamic scrollable bar charts & confined tooltips:** Computed horizontal bar chart heights from row count with `interval: 0` category labels and `overflow-x-hidden` + `confine: true` so large rankings (32+ teams/players) render every label without squishing or flashing horizontal scrollbars.
+- **Outline-first chart loading & staggered draw-in:** Rendered `ChartSkeleton` during visual/spatial generation stages and added reduced-motion-safe draw-in animations across both ECharts and D3/SVG pitch layers.
+
 ## 2026-12-08 23:12 (-06:00) — Interactive pie charts and chat progress (#14)
 
 - Added interactive pie charts for part-to-whole questions, with percentage labels and a table view. For goals by match period, the analyst counts own goals once and treats extra time and shootouts separately.

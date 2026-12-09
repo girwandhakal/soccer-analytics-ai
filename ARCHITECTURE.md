@@ -9,7 +9,7 @@ The first milestone is a reproducible import of the 2022 tournament. The first A
 | Task | Read first |
 | --- | --- |
 | Import data or add a metric | [Batch ingestion](#3-source-data-and-batch-ingestion) and [PostgreSQL model](#4-postgresql-model) |
-| Implement or change analyst behavior | [Conversational request flow](#5-conversational-request-flow), [Text-to-SQL](#6-natural-language-to-sql), [RAG](#7-schema-rag-and-knowledge-rag), and [tool contracts](#8-deterministic-tool-contracts) |
+| Implement or change analyst behavior | [Conversational request flow](#5-conversational-request-flow), [Text-to-SQL](#6-natural-language-to-sql), [SQL schema context](#7-sql-schema-context), and [tool contracts](#8-deterministic-tool-contracts) |
 | Build an explorer or chat feature | [API and visual response contracts](#9-api-and-visual-response-contracts) |
 | Start services or measure a change | [Model serving](#10-model-inference-and-serving), [local operation](#11-local-operation-and-observability), and [evaluation](#12-evaluation) |
 
@@ -21,12 +21,12 @@ The platform is a local-first soccer analytics website for the 64 matches and 32
 
 | Area | Capabilities |
 | --- | --- |
-| AI Analyst | Ask questions in natural language, compare players or teams, request visualizations, and refine previous questions. Answers can combine computed statistics and cited tactical context. |
+| AI Analyst | Ask questions in natural language, compare players or teams, request visualizations, and refine previous questions. Answers reference computed results from StatsBomb data. |
 | Player Explorer | Browse totals, per-90 rates, match splits, rankings, positional percentiles, head-to-head comparisons, and playing-style neighbors. |
-| Team Explorer | Inspect tournament and match performance, xG and goals, opponent splits, passing patterns, and tactical evidence where available. |
+| Team Explorer | Inspect tournament and match performance, xG and goals, opponent splits, and passing patterns. |
 | Match Explorer | Browse match metadata, lineups, event timelines, shot maps, passing networks, and performance over time. |
 
-Start with one tournament edition. Keep competition and season identity in data keys, API filters, and retrieval metadata so future editions, leagues, and seasons can follow the same ingestion and query paths.
+Start with one tournament edition. Keep competition and season identity in data keys and API filters so future editions, leagues, and seasons can follow the same ingestion and query paths.
 
 ## 2. System topology
 
@@ -36,10 +36,8 @@ flowchart LR
     API -->|Typed explorer queries| Analytics[Analytics and visualization tools]
     API -->|Chat turns| Graph[LangGraph]
     Graph --> SQL[Text-to-SQL]
-    Graph --> RAG[Schema and knowledge retrieval]
     Graph --> Analytics
     Graph --> Gateway[Inference gateway]
-    RAG --> Gateway
     Analytics --> Gateway
     Gateway --> OpenAI[OpenAI API · gpt-6-luna]
     Gateway --> Text[BentoML text models]
@@ -47,9 +45,8 @@ flowchart LR
     Gateway --> Cache[(Valkey)]
     API --> DB[(PostgreSQL and pgvector)]
     SQL --> DB
-    RAG --> DB
     Analytics --> DB
-    Files[StatsBomb JSON and curated documents] --> ETL[Python, Pandas and dbt Core]
+    Files[StatsBomb JSON] --> ETL[Python, Pandas and dbt Core]
     ETL --> DB
 ```
 
@@ -58,8 +55,8 @@ flowchart LR
 | Next.js, TypeScript, Tailwind | Chat and explorer routes, filters, conversation state in the UI, and typed rendering. ECharts renders statistical charts. D3 handles custom pitch and network geometry. |
 | FastAPI | Request validation, session ownership, REST explorer queries, chat stream lifecycle, and response contract validation. |
 | LangGraph | Entity resolution, intent routing, bounded tool execution and SQL correction, evidence assessment, and final response synthesis. |
-| PostgreSQL and pgvector | Durable data, transformation outputs, retrieval indexes, player vectors, and conversation history. |
-| Valkey | Reusable inference or retrieval results keyed by inputs and versions, with a time to live. A cache miss or outage falls back to the owning service. |
+| PostgreSQL and pgvector | Durable data, transformation outputs, player vectors, and conversation history. |
+| Valkey | Reusable inference results keyed by inputs and versions, with a time to live. A cache miss or outage falls back to the owning service. |
 | Python, Pandas, dbt Core | Python and Pandas handle extraction and normalization. dbt Core is the target for SQL transforms and data quality checks and can be introduced after a first Python/Pandas import. |
 | Docker Compose | Local process wiring, persistent volumes, service dependencies, and optional observability and model-serving profiles. |
 
@@ -76,11 +73,10 @@ Use this snapshot as the first import input. The original design also identifies
 | Bronze | Discover match IDs from `matches/43/106.json` and ingest only their event, lineup, and available 360 files. Preserve the unmodified JSON files and load replayable JSON payloads into `raw`. Record the source revision, file paths, and batch ID. |
 | Silver | Normalize nested records with Python and Pandas. Preserve provider identifiers, match stage, event index, period, timestamps, participants, and source coordinates. Derive player appearance intervals from lineup and event data. Attach 360 frames to event IDs when available. |
 | Gold | Derive player and team match facts, tournament totals, percentile cohorts, and approved spatial views from normalized data. Use the same published relation and metric contracts for an initial Python/Pandas build and the target dbt Core models. Record the dataset revision and metric catalog version used to build each published release. |
-| Knowledge corpus | Ingest permitted match reports, tactical analyses, profiles, and terminology with source URL, title, publisher, document revision, and applicable entity and tournament tags. Keep source attribution with each chunk. |
 
 Run the pipeline against a selected source revision. Stage changes, validate the result, then publish a complete release. A rerun of the same inputs produces the same logical rows and avoids duplicate IDs. If a build fails, the previous published release stays available. Validate expected match and team counts, two opposing teams per match, required file coverage, primary-key uniqueness, referential integrity, coordinate bounds, and aggregate reconciliation. Reconcile modeled goals and scorelines with explicit treatment of own goals and shootouts. Report optional-field coverage separately from required inputs.
 
-Display StatsBomb attribution on relevant outputs and apply the supplied terms and logo requirements when publishing or sharing analysis. Review the local license and the terms for each third-party document before incorporation or redistribution. [StatsBomb snapshot README](open-data-master/open-data-master/README.md)
+Display StatsBomb attribution on relevant outputs and apply the supplied terms and logo requirements when publishing or sharing analysis. [StatsBomb snapshot README](open-data-master/open-data-master/README.md)
 
 ## 4. PostgreSQL model
 
@@ -89,13 +85,13 @@ Display StatsBomb attribution on relevant outputs and apply the supplied terms a
 | `raw` | `matches` retains one source match record per match ID and ingestion revision. `events`, `lineups`, and `three_sixty` each retain the corresponding source file payload per match ID and ingestion revision. |
 | `core` | `competition_editions` has one row per source competition and season. `players`, `teams`, and `matches` retain provider identity. `match_teams` has two rows per match. `lineups` identifies roster entries by match, team, and player. `player_intervals` stores periods of on-pitch participation. `events` has one row per source event UUID. `shots` and `passes` extend their corresponding event rows. `event_360` stores available frames by event ID. |
 | `analytics` | `player_match_stats` has one row per match, team, and appearing player. `team_match_stats` has one row per match and team. `player_stats` has one row per edition, team, and player. `team_stats` has one row per edition and team. Curated shot, pass, and timeline views expose event-grain data where needed. |
-| `ai` | `documents` and `document_chunks` hold the knowledge corpus. `schema_embeddings` holds technical retrieval entries. `player_vectors` holds versioned playing-style vectors. `conversations` and `conversation_turns` hold chat history and final responses. |
+| `ai` | `player_vectors` holds versioned playing-style vectors. `conversations` and `conversation_turns` hold chat history and final responses. |
 
 `core.matches` belongs to a competition edition. `core.match_teams` supplies the match-to-team relationship and home/away roles. Lineups and player intervals link players to a match team. Events link to a match and its team where present, with optional actor and recipient IDs as applicable. Use provider-scoped keys for identity, with names and aliases available for search and display. Index the foreign keys and common edition, team, player, and match filters. Grant generated SQL access only to explicitly approved `analytics` relations.
 
 ### Metric contracts
 
-Use one versioned catalog for dbt models, API metadata, schema RAG, and evaluation. Each metric defines inputs, grain, filters, unit, null handling, and display precision. Establish the following conventions before building leaderboard fixtures.
+Use one versioned catalog for dbt models, API metadata, SQL generation, and evaluation. Each metric defines inputs, grain, filters, unit, null handling, and display precision. Establish the following conventions before building leaderboard fixtures.
 
 | Metric or dimension | Contract |
 | --- | --- |
@@ -115,19 +111,17 @@ flowchart TD
     B --> C{Entities and scope resolved?}
     C -->|Needs clarification| K[Return clarification]
     C -->|Yes| D[Classify intent and plan tools]
-    D -->|Quantitative| E[Retrieve schema and run validated SQL]
-    D -->|Contextual| F[Retrieve knowledge evidence]
+    D -->|Quantitative| E[Generate and run validated SQL]
     D -->|Specialized| G[Run typed analytics tools]
     E --> H[Collect and verify tool results]
-    F --> H
     G --> H
     H --> I{Sufficient evidence?}
-    I -->|Yes| J[Synthesize cited answer and validate charts]
+    I -->|Yes| J[Synthesize answer from results and validate charts]
     I -->|Recoverable and within budget| D
     I -->|Evidence unavailable or budget exhausted| L[Return partial or unanswerable result]
 ```
 
-Graph state carries `turn_id`, recent `messages`, resolved `entities`, effective `filters`, `intent`, planned tools, retrieved schema and document IDs, SQL candidates, query results, typed tool results, chart specifications, evidence references, errors, and remaining execution budgets. Persist the user turn, effective context, and validated final response in PostgreSQL. Keep intermediate rows and execution state scoped to the turn, with diagnostics in traces. On a follow-up such as “Now show only their knockout-stage performances,” carry forward the stored player IDs and comparison metrics and apply the new stage filter. Return candidates when a name or match is ambiguous and the choice would change the result.
+Graph state carries `turn_id`, recent `messages`, resolved `entities`, effective `filters`, `intent`, planned tools, SQL candidates, query results, typed tool results, chart specifications, evidence references, errors, and remaining execution budgets. Persist the user turn, effective context, and validated final response in PostgreSQL. Keep intermediate rows and execution state scoped to the turn, with diagnostics in traces. On a follow-up such as “Now show only their knockout-stage performances,” carry forward the stored player IDs and comparison metrics and apply the new stage filter. Return candidates when a name or match is ambiguous and the choice would change the result.
 
 One turn can use several routes. Independent tool calls may run concurrently within the inference and database limits. Calls with dependencies run after their inputs are validated. Limit graph iterations, repair attempts, and elapsed time. When a route fails, return supported findings with an explicit coverage note. Distinguish a valid empty result from a failed query, unavailable source, and an unresolved question.
 
@@ -140,29 +134,21 @@ One turn can use several routes. Independent tool calls may run concurrently wit
 | “Which teams underperformed their expected goals the most?” | Rank teams by goals minus provider xG in ascending order. Show goals, xG, and the difference under the same scope. |
 | “Generate a shot map for Argentina in the final.” | Resolve Argentina and the final’s match ID, call `generate_shot_map`, and bind a pitch chart to the returned shot dataset. |
 | “Find players with similar playing styles to Modrić.” | Resolve the reference player, search eligible style vectors, and return ranked neighbors with the cohort and comparison features. |
-| “Explain why Morocco was defensively successful using statistics and tactical analysis.” | Retrieve computed defensive metrics and attributable tactical passages. Cite both forms of evidence and acknowledge coverage gaps that limit the interpretation. |
 
 ## 6. Natural-language-to-SQL
 
 1. Resolve player, team, and tournament references to canonical IDs. Build the effective stage, period, position, and minutes filters from the current turn and session context.
-2. Retrieve relevant approved relations, their grain and join keys, metric definitions, and validated examples. Include edition scope and the required output columns in the generation prompt.
+2. Include the full approved schema, relation grain notes, metric formulas, and edition scope in the generation prompt.
 3. Have the LLM (`gpt-6-luna`) return a PostgreSQL candidate and typed bind values for resolved user inputs. Parse the entire candidate with SQLGlot and require a single read-only query. Check nested queries and CTEs as well as the outer statement. Enforce approved relations and functions, reject write-capable nodes and locking clauses, and use bound parameters for data values.
 4. Execute inside a read-only transaction with a dedicated role that has narrow grants and a controlled search path. Enforce statement and turn deadlines, row and response-size limits, and deterministic ordering for ranked results. Report truncation explicitly.
 5. Verify the returned schema, expected grain, filter scope, and applicable metric invariants. Preserve result metadata with the normalized question, metric version, dataset revision, and query result ID.
 6. Permit a bounded correction attempt for eligible parse, binding, or result-shape failures. Give the model sanitized diagnostics and validate the replacement through the same gate. Fall back to clarification, a partial answer, or an unavailable result when execution cannot yield adequate evidence.
 
-Keep the SQL execution role separate from ETL, retrieval indexing, and conversation writing roles. Tactical passages and user text enter the graph as data. Tool names, limits, database grants, and validation policy are set by application code.
+Keep the SQL execution role separate from ETL and conversation writing roles. User text enters the graph as data. Tool names, limits, database grants, and validation policy are set by application code.
 
-## 7. Schema RAG and knowledge RAG
+## 7. SQL schema context
 
-| | Schema RAG | Knowledge RAG |
-| --- | --- | --- |
-| Corpus | Approved relation definitions, columns, grains, joins, metric formulas, synonyms, and validated SQL examples. | Match reports, tactical analysis, player profiles, tournament material, and terminology. |
-| Storage | `ai.schema_embeddings` with relation, metric, catalog version, and embedding model metadata. | `ai.documents` and `ai.document_chunks` with source and entity metadata, embeddings, and full-text search fields. |
-| Retrieval | Embed the normalized question, boost resolved metric and entity terms, and include dependencies for selected joins. Compare this path with a full-schema prompt on the same evaluation set. | Apply relevant metadata filters, retrieve by vector and PostgreSQL full-text search, fuse candidate ranks, rerank with BGE-reranker, and return a bounded list of attributable passages. |
-| Consumer | SQL generation and metric resolution. | Evidence for contextual explanations and citations. |
-
-BGE-small via Sentence Transformers embeds both text corpora and incoming queries. Record embedding model identity, dimensionality, and corpus or catalog revision. Rebuild and switch indexes as a consistent version when any of these change. Numerical claims link to computed result IDs. Tactical interpretations link to relevant passages and indicate where the available evidence supports an interpretation rather than establishing a cause.
+The [schema context builder](backend/sql/schema_context.py) supplies the SQL generator with the [approved analytics schema](data/migrations/003_create_analytics_schema.sql), relation grain notes, stage names, role buckets, and formulas from the [metric catalog](data/metrics/catalog.json). Numerical claims link to computed result IDs.
 
 ## 8. Deterministic tool contracts
 
@@ -171,9 +157,7 @@ Each tool accepts validated input, returns a typed result or typed failure, and 
 | Tool | Inputs and result |
 | --- | --- |
 | `resolve_entity` | Name or alias plus edition and entity type → canonical ID or ranked candidate list. |
-| `retrieve_schema` | Normalized question, metric terms, and catalog version → approved schema entries and examples. |
 | `execute_sql` | Generated query candidate and bound values → validated rows and query provenance through the SQL gate. |
-| `search_documents` | Question and resolved scope → ranked passages with document and chunk citation IDs. |
 | `compare_players` | Player IDs, metrics, and shared filters → aligned totals, rates, denominators, and coverage. |
 | `find_similar_players` | Reference player and eligible edition and role cohort → ranked neighbors with distances and feature metadata. |
 | `generate_shot_map` | Match, team, player, and optional time filters → shot coordinates, outcomes, provider xG, and event IDs. |
@@ -211,19 +195,17 @@ The final response includes `status` (`answered`, `partial`, `clarification`, or
 }
 ```
 
-Use a closed chart type registry for tables, bars, radar charts, scatter plots, shot maps, passing networks, timelines, and heatmaps. Validate chart-specific fields and referenced columns before streaming the final answer. Pitch datasets declare coordinate system and orientation. Network datasets declare node IDs, edge endpoints, and edge weights. The browser selects a predefined React component for each chart type and uses the associated validated dataset for interactions and accessible table views. Keep dataset and citation IDs stable within the stored turn.
+Use a closed chart type registry for tables, bars, radar charts, scatter plots, shot maps, passing networks, timelines, and heatmaps. Validate chart-specific fields and referenced columns before streaming the final answer. Pitch datasets declare coordinate system and orientation. Network datasets declare node IDs, edge endpoints, and edge weights. The browser selects a predefined React component for each chart type and uses the associated validated dataset for interactions and accessible table views. Keep dataset and result reference IDs stable within the stored turn.
 
 ## 10. Model inference and serving
 
 | Model | Serving path | Use |
 | --- | --- | --- |
 | `gpt-6-luna` | OpenAI API | Intent routing, SQL generation, and response synthesis. Pin the exact model snapshot; eligible for complimentary daily tokens under OpenAI API data sharing. |
-| BGE-small | Sentence Transformers behind BentoML | Offline corpus embedding and online query embedding. |
-| BGE-reranker | BentoML | Online scoring of shortlisted knowledge passages. |
 | Player similarity | Offline feature build and online pgvector search | Playing-style comparisons scoped to eligible players. |
 | XGBoost | Dedicated FastAPI inference service, with batch use of the same artifact | Experimental shot-level xG predictions. |
 
-The backend inference gateway owns typed model requests, model routing, per-service deadlines, concurrency limits, and request tracking. Batch offline embedding and feature jobs. Use bounded online batching where benchmarks justify it. Include the model, prompt or feature schema version, and applicable corpus revision in cache keys. Track model artifacts, parameters, and evaluation results in MLflow. Run the initial analyst with the OpenAI API and add the independent text and xG services as their features are introduced.
+The backend inference gateway owns typed model requests, model routing, per-service deadlines, concurrency limits, and request tracking. Batch offline feature jobs. Use bounded online batching where benchmarks justify it. Include the model and prompt or feature schema version in cache keys. Track model artifacts, parameters, and evaluation results in MLflow. Run the initial analyst with the OpenAI API and add the independent text and xG services as their features are introduced.
 
 The analytics product uses provider xG for historical analysis. Treat XGBoost as an experimental estimate with its own provenance. Train on additional permitted historical shot data for a credible evaluation, reserve entire matches for validation and testing, and use only features available before the shot outcome. Measure calibration and probability error on held-out matches. The 64-match tournament serves as the application dataset and can be used as a held-out evaluation slice when the training data permits. General-purpose match outcome prediction is outside the initial scope.
 
@@ -231,9 +213,9 @@ The analytics product uses provider xG for historical analysis. Treat XGBoost as
 
 Start PostgreSQL with pgvector and persistent storage, apply migrations, publish the validated tournament dataset, configure `OPENAI_API_KEY`, and start FastAPI and Next.js. Start Valkey and the additional serving and observability components through Compose as their features are enabled. Keep internal data stores private to the host or Compose network. Pin runtime dependencies, source revisions, and model artifacts per reproducible run.
 
-Collect structured logs keyed by request, conversation turn, and trace IDs. Use Langfuse to inspect graph routing, retrieval, prompts, model calls, SQL validation, retries, and final evidence. Use Prometheus and Grafana to track API and tool latency, time to first stream event, end-to-end response time, model token throughput, SQL timeout and rejection rates, retrieval and cache behavior, and resource utilization. Keep metric labels low-cardinality and avoid storing credentials or raw user content in logs and metrics by default.
+Collect structured logs keyed by request, conversation turn, and trace IDs. Use Langfuse to inspect graph routing, prompts, model calls, SQL validation, retries, and final evidence. Use Prometheus and Grafana to track API and tool latency, time to first stream event, end-to-end response time, model token throughput, SQL timeout and rejection rates, cache behavior, and resource utilization. Keep metric labels low-cardinality and avoid storing credentials or raw user content in logs and metrics by default.
 
-Keep database data and model artifacts in persistent local volumes or configured host paths. Back up conversations and any curated corpus inputs that cannot be regenerated. Track readiness of the published dataset and required dependencies, and surface optional feature outages to the UI.
+Keep database data and model artifacts in persistent local volumes or configured host paths. Back up conversations. Track readiness of the published dataset and required dependencies, and surface optional feature outages to the UI.
 
 ## 12. Evaluation
 
@@ -241,31 +223,29 @@ Build a versioned benchmark of approximately 200 questions covering single-turn 
 
 | Category | Expected check |
 | --- | --- |
-| Simple retrieval | Correct entity, statistic, and source. |
+| Simple lookup | Correct entity, statistic, and source. |
 | Aggregation and complex SQL | Executable read-only SQL with expected result set, ordering where relevant, scope, and denominator. Include stage and period comparisons and join-grain checks. |
 | Multi-tool | Required tools and dependencies are satisfied and combined evidence supports the final answer. |
-| Knowledge RAG | Recall@K against relevant passages and citation support for generated claims. |
 | Visualization | Valid chart schema, correct dataset binding, suitable fields, units, and spatial filters. |
 | Unanswerable and ambiguous | Explicit evidence limits or clarification. Include out-of-scope facts, missing data, and invalid SQL candidates. |
 | Conversational | Correct carryover of entities and metrics and correct application of new filters. |
 
-Use Promptfoo for prompt and agent regression runs, deterministic assertions for values and chart contracts, and Langfuse traces to diagnose failures. Benchmark full-schema prompting against schema retrieval and test the effects of LLM size, SQL repair, hybrid retrieval, reranking, and parallel tool execution. Hold the data and test prompts constant per comparison. Record accuracy, retrieval quality, SQL success and retry rates, median and tail latency, throughput, and CPU, RAM, and GPU memory use where applicable. Report cold and warm runs separately.
+Use Promptfoo for prompt and agent regression runs, deterministic assertions for values and chart contracts, and Langfuse traces to diagnose failures. Test the effects of LLM size, SQL repair, and parallel tool execution. Hold the data and test prompts constant per comparison. Record accuracy, SQL success and retry rates, median and tail latency, throughput, and CPU, RAM, and GPU memory use where applicable. Report cold and warm runs separately.
 
 ## 13. Proposed monorepo layout
 
 ```text
 .
 ├── frontend/            # Next.js app, components, visualizations
-├── backend/             # FastAPI, LangGraph, tools, RAG, SQL, and services
+├── backend/             # FastAPI, LangGraph, tools, SQL, and services
 │   ├── api/
 │   ├── agents/          # graph.py, state.py, nodes/, prompts/
 │   ├── tools/
-│   ├── rag/
 │   ├── sql/
 │   └── services/
 ├── data/                # ingestion/, transformations/, raw/, dbt/
-├── ml/                  # training/, inference/, embeddings/, models/
-├── evaluation/          # datasets/, sql_tests/, rag_tests/, agent_tests/
+├── ml/                  # training/, inference/, models/
+├── evaluation/          # datasets/, sql_tests/, agent_tests/
 ├── infrastructure/      # docker/, prometheus/, grafana/
 ├── tests/
 ├── docker-compose.yml
@@ -282,9 +262,8 @@ The ingestion job accepts a configured source directory and can read the existin
 | 1. Data foundation | Import the pinned edition, publish tested `core` and `analytics` relations, and independently reconcile representative player and team statistics. The first import can use Python and Pandas. |
 | 2. Conversational SQL analyst | Run LangGraph with the OpenAI API (`gpt-6-luna`), full approved schema context, bounded SQL repair, validated read-only execution, and persisted conversational filters. Pass reference SQL and rejection cases. |
 | 3. Website and visual responses | Deliver chat and player, team, and match explorers. Verify the REST and SSE paths with validated tables and charts. |
-| 4. Retrieval | Add schema embeddings and a curated tactical corpus, hybrid search, reranking, and citation checks. Benchmark against the simpler retrieval baselines. |
-| 5. Specialized tools | Deliver shot maps, passing networks, comparisons, percentiles, and playing-style similarity. Verify representative outputs against match events and cohort fixtures. |
-| 6. Model serving and observability | Add versioned text and xG model services, the inference gateway, cache, and metrics. Verify resource usage and behavior during service failures. |
-| 7. Evaluation and optimization | Run the full benchmark, compare accuracy and resource use across configurations, and use the results to select local defaults. Add fixtures alongside earlier phases as the relevant contracts are built. |
+| 4. Specialized tools | Deliver shot maps, passing networks, comparisons, percentiles, and playing-style similarity. Verify representative outputs against match events and cohort fixtures. |
+| 5. Model serving and observability | Add versioned text and xG model services, the inference gateway, cache, and metrics. Verify resource usage and behavior during service failures. |
+| 6. Evaluation and optimization | Run the full benchmark, compare accuracy and resource use across configurations, and use the results to select local defaults. Add fixtures alongside earlier phases as the relevant contracts are built. |
 
-The initial deployment boundary is Docker Compose on a single machine with batch ingestion. Revisit Kubernetes, Spark, Kafka, and Airflow only if later requirements introduce measured scaling, live-streaming, or orchestration needs. Adding a competition edition should primarily require a source adapter or configuration entry, coverage validation, and refreshed analytics and retrieval indexes.
+The initial deployment boundary is Docker Compose on a single machine with batch ingestion. Revisit Kubernetes, Spark, Kafka, and Airflow only if later requirements introduce measured scaling, live-streaming, or orchestration needs. Adding a competition edition should primarily require a source adapter or configuration entry, coverage validation, and refreshed analytics and player vectors.

@@ -14,23 +14,48 @@ from pydantic import BaseModel, Field
 
 from backend.agents.cost import TokenCostTracker, estimate_cost_usd
 from backend.agents.state import AnalystState
-from backend.api.visuals import build_visual_payload
+from backend.api.schemas import ChartSpec, DatasetSpec, VisualPlan
+from backend.api.visuals import (
+    ChartValidationError,
+    build_visual_payload,
+    summarize_dataset_for_planner,
+    validate_charts_against_datasets,
+)
 from backend.sql.executor import execute_readonly_sql
 from backend.sql.schema_context import build_schema_context
 from backend.sql.validator import SQLValidationError
 from backend.tools.resolve_entity import resolve_entity
+from backend.tools.spatial import (
+    generate_pass_network,
+    generate_pitch_heatmap,
+    generate_shot_map,
+    generate_xg_race,
+)
 from data.ingestion.db import resolve_dsn, resolve_env
 
 
 MAX_REPAIR_ATTEMPTS = 2
 
 PIE_CHART_REQUEST = re.compile(r"\bpie[\s-]+chart\b", re.IGNORECASE)
+VISUAL_FORMAT_REQUEST = re.compile(r"\b(?:chart|graph|plot|table|visuali[sz]e)\b", re.IGNORECASE)
 DEFAULT_MODEL = "gpt-6-luna"
 
 
 class TurnPlan(BaseModel):
-    intent: Literal["quantitative_sql", "clarification", "unanswerable"] = Field(
-        description="Use quantitative_sql for 2022 World Cup data questions; unanswerable if out of scope."
+    intent: Literal["quantitative_sql", "spatial_analysis", "clarification", "unanswerable"] = Field(
+        description=(
+            "Use spatial_analysis for shot maps, passing networks, xG race timelines, or pitch heatmaps; "
+            "quantitative_sql for general 2022 World Cup rankings, comparisons, or SQL questions; "
+            "unanswerable if out of scope."
+        )
+    )
+    spatial_tools: list[Literal["shot_map", "pass_network", "xg_race", "pitch_heatmap"]] = Field(
+        default_factory=list,
+        description="Spatial/tactical tools to run when intent='spatial_analysis'.",
+    )
+    match_stage_hint: str | None = Field(
+        default=None,
+        description="Optional stage name like 'Final', 'Semi-finals', 'Quarter-finals', or 'Round of 16' when a specific match is named.",
     )
     player_queries: list[str] = Field(
         default_factory=list,
@@ -258,6 +283,9 @@ def _plan_and_resolve(
         "You plan analytics queries for the 2022 FIFA World Cup dataset (64 matches, 32 teams).\n"
         "Extract any player or team names mentioned in the latest message, whether to reset prior entities, "
         "and whether a tournament stage filter is requested.\n"
+        "Use intent='spatial_analysis' and populate spatial_tools when the user explicitly asks for a "
+        "shot map, passing network, xG race/timeline for a match, or pitch/territory heatmap.\n"
+        "Use intent='quantitative_sql' for all other data questions, rankings, comparisons, and rate queries.\n"
         "Mark intent='unanswerable' only if the question is unrelated to 2022 World Cup match/player/team data "
         "or asks for unsupported predictions/external facts.\n\n"
         f"Recent conversation:\n{_format_history(state.get('history', []))}\n\n"
@@ -372,9 +400,16 @@ def _plan_and_resolve(
             "answer_markdown": msg,
         }
 
+    resolved_intent = (
+        "spatial_analysis"
+        if plan.intent == "spatial_analysis" and plan.spatial_tools
+        else "quantitative_sql"
+    )
     return {
         **usage_updates,
-        "intent": "quantitative_sql",
+        "intent": resolved_intent,
+        "spatial_tools": list(plan.spatial_tools),
+        "match_stage_hint": plan.match_stage_hint,
         "resolved_entities": resolved,
         "effective_filters": filters,
         "reasoning_steps": steps,
@@ -546,16 +581,201 @@ def _handle_failure(state: AnalystState) -> dict[str, Any]:
     }
 
 
+def _resolve_match_id_for_spatial(
+    teams: list[dict[str, Any]],
+    stage_hint: str | None,
+    dsn: str | None,
+) -> int | None:
+    """Resolve a match_id from resolved teams and optional stage hint."""
+    if not teams:
+        return None
+    params: dict[str, Any] = {"team_id": teams[0]["team_id"]}
+    clauses = ["team_id = %(team_id)s"]
+    if len(teams) >= 2:
+        params["opp_id"] = teams[1]["team_id"]
+        clauses.append("opponent_team_id = %(opp_id)s")
+    if stage_hint:
+        params["stage_name"] = stage_hint
+        clauses.append("stage_name ILIKE %(stage_name)s")
+    where_sql = " AND ".join(clauses)
+    res = execute_readonly_sql(
+        f"""
+        SELECT match_id
+        FROM analytics.team_match_stats
+        WHERE {where_sql}
+        ORDER BY match_date DESC
+        LIMIT 1
+        """,
+        params=params,
+        dsn=dsn,
+        max_rows=1,
+    )
+    if not res.rows:
+        return None
+    return int(res.rows[0]["match_id"])
+
+
+def _run_spatial_tools(state: AnalystState, dsn: str | None) -> dict[str, Any]:
+    """Execute deterministic spatial/match-flow tools selected by TurnPlan."""
+    label = "Computing spatial analytics"
+    tools = list(state.get("spatial_tools") or [])
+    _emit(
+        {
+            "type": "stage",
+            "stage": "running_spatial_tools",
+            "label": label,
+            "detail": ", ".join(tools),
+        }
+    )
+
+    entities = state.get("resolved_entities") or {}
+    players = list(entities.get("players", []))
+    teams = list(entities.get("teams", []))
+    stage_filter = str((state.get("effective_filters") or {}).get("stage", "all"))
+    stage_hint = state.get("match_stage_hint")
+
+    player_id = int(players[0]["player_id"]) if players else None
+    team_id = int(teams[0]["team_id"]) if teams else None
+    if team_id is None and players:
+        team_id = int(players[0]["team_id"])
+    match_id = _resolve_match_id_for_spatial(teams, stage_hint, dsn) if (teams and (stage_hint or len(teams) >= 2 or "pass_network" in tools or "xg_race" in tools)) else None
+
+    datasets: list[DatasetSpec] = []
+    charts: list[ChartSpec] = []
+
+    for idx, tool_name in enumerate(tools[:3]):
+        if tool_name == "shot_map":
+            ds, ch = generate_shot_map(
+                match_id=match_id,
+                team_id=None if (match_id and len(teams) >= 2) else team_id,
+                player_id=player_id,
+                stage_filter=stage_filter,
+                dataset_id=f"shot_map_{idx + 1:03d}",
+                dsn=dsn,
+            )
+            ch.id = f"chart_{idx + 1:03d}"
+            datasets.append(ds)
+            charts.append(ch)
+        elif tool_name == "pass_network" and match_id and team_id:
+            net_datasets, ch = generate_pass_network(
+                match_id=match_id,
+                team_id=team_id,
+                dsn=dsn,
+            )
+            ch.id = f"chart_{idx + 1:03d}"
+            datasets.extend(net_datasets)
+            charts.append(ch)
+        elif tool_name == "xg_race" and match_id:
+            ds, ch = generate_xg_race(match_id=match_id, dsn=dsn)
+            ch.id = f"chart_{idx + 1:03d}"
+            datasets.append(ds)
+            charts.append(ch)
+        elif tool_name == "pitch_heatmap":
+            ds, ch = generate_pitch_heatmap(
+                match_id=match_id,
+                team_id=team_id,
+                player_id=player_id,
+                stage_filter=stage_filter,
+                dsn=dsn,
+            )
+            ch.id = f"chart_{idx + 1:03d}"
+            datasets.append(ds)
+            charts.append(ch)
+
+    if len(charts) >= 2:
+        for ch in charts[:2]:
+            ch.layout = "half"
+
+    primary_ds = datasets[0] if datasets else None
+    detail = f"Built {len(charts)} spatial visual(s)"
+    _emit({"type": "stage_done", "stage": "running_spatial_tools", "label": label, "detail": detail})
+    steps = _append_step(state, "run_spatial_tools", label, detail)
+    return {
+        "tool_datasets": [ds.model_dump() for ds in datasets],
+        "tool_charts": [ch.model_dump() for ch in charts],
+        "query_columns": [c.key for c in primary_ds.columns] if primary_ds else [],
+        "query_rows": list(primary_ds.rows[:60]) if primary_ds else [],
+        "generated_sql": primary_ds.provenance.generated_sql if primary_ds else None,
+        "reasoning_steps": steps,
+    }
+
+
+def _plan_visuals_with_retry(
+    llm: Any,
+    state: AnalystState,
+    datasets: list[DatasetSpec],
+    fallback_charts: list[ChartSpec],
+) -> tuple[list[ChartSpec], dict[str, Any]]:
+    """Use structured VisualPlan output to pick polished charts, with 1 validation retry."""
+    explicit_format = bool(VISUAL_FORMAT_REQUEST.search(state["user_message"]))
+    # A one-row SQL result has no fallback chart and is usually clearer in prose.
+    if not datasets or (not fallback_charts and not explicit_format):
+        return fallback_charts, {}
+
+    try:
+        planner = llm.with_structured_output(VisualPlan)
+    except (AssertionError, AttributeError, NotImplementedError):
+        return fallback_charts, {}
+
+    summaries = [summarize_dataset_for_planner(ds) for ds in datasets]
+    base_prompt = (
+        "Choose up to 2 charts using ONLY the dataset columns below. "
+        "Return an empty charts list for a single fact or leader that can be answered in one sentence, "
+        "even if the query returned extra rows, unless the user asked for a visual or table.\n"
+        "Chart type guidelines:\n"
+        "- bar_chart: rankings/comparisons; ALWAYS set x_key to the category/label column and y_key to the numeric metric column "
+        "(even when orientation='horizontal'). Set orientation='horizontal' when >5 rows or comparing player/team names, "
+        "variant='lollipop' for clean per-90 rate comparisons, and highlight_values for queried entities.\n"
+        "- quadrant_scatter: comparing 2 rate/xG metrics (set x_key, y_key, label_key, optional size_key, and mean reference_lines).\n"
+        "- pizza_chart: player percentile/per-90 profiles (1-3 players, >=3 value_keys, category_key).\n"
+        "- line_chart / timeline: match dates or minute-by-minute progression.\n"
+        "- heatmap_matrix: 2D categorical breakdowns (x_key, y_key, color_key).\n"
+        "- pie_chart: ONLY for part-to-whole shares (e.g. goals by half).\n"
+        "- table: when raw multi-column lookup is clearer than a chart.\n"
+        "Set title to a clean, descriptive figure name (noun phrase describing what is plotted, e.g. 'Top 10 Goal Scorers' or 'Goals Scored by Team'—never an editorial headline or winner statement like 'Mbappé Leads...'), "
+        "and leave subtitle empty/null (no footnotes).\n\n"
+        f"User Question: {state['user_message']}\n"
+        f"Dataset Summaries: {json.dumps(summaries)}\n"
+    )
+
+    usage_updates: dict[str, Any] = {}
+    last_err: str | None = None
+    for attempt in range(2):
+        prompt = (
+            base_prompt
+            if last_err is None
+            else f"{base_prompt}\nPrevious VisualPlan failed validation: {last_err}\nFix the column keys and try again."
+        )
+        try:
+            plan, usage_updates = _invoke_tracked(planner, prompt, _resolve_model_name(llm), state)
+            validated = validate_charts_against_datasets(list(plan.charts), datasets)
+            return validated or (fallback_charts if explicit_format else []), usage_updates
+        except ChartValidationError as exc:
+            last_err = str(exc)
+        except (AssertionError, AttributeError, NotImplementedError, ValueError):
+            return fallback_charts, usage_updates
+    return fallback_charts, usage_updates
+
+
 def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
     rows = state.get("query_rows", [])
-    datasets, charts = build_visual_payload(
-        list(state.get("query_columns", [])),
-        list(rows),
-        title=state["user_message"][:80],
-        generated_sql=state.get("generated_sql"),
-        truncated=bool(state.get("query_truncated")),
-        prefer_pie=bool(PIE_CHART_REQUEST.search(state["user_message"])),
-    )
+    tool_datasets = state.get("tool_datasets") or []
+    tool_charts = state.get("tool_charts") or []
+    planner_usage: dict[str, Any] = {}
+
+    if tool_datasets and tool_charts:
+        datasets = [DatasetSpec.model_validate(d) for d in tool_datasets]
+        charts = [ChartSpec.model_validate(c) for c in tool_charts]
+    else:
+        datasets, fallback_charts = build_visual_payload(
+            list(state.get("query_columns", [])),
+            list(rows),
+            title=state["user_message"][:80],
+            generated_sql=state.get("generated_sql"),
+            truncated=bool(state.get("query_truncated")),
+            prefer_pie=bool(PIE_CHART_REQUEST.search(state["user_message"])),
+        )
+        charts, planner_usage = _plan_visuals_with_retry(llm, state, datasets, fallback_charts)
     steps = list(state.get("reasoning_steps", []))
     visualization = {
         "stage": "prepare_visualization",
@@ -609,7 +829,8 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"Rows ({len(rows)}): {json.dumps(rows)}\n"
         f"{truncation_note}"
     )
-    answer_text, usage_updates = _stream_tracked(llm, prompt, _resolve_model_name(llm), state)
+    merged_state = {**state, **planner_usage} if planner_usage else state
+    answer_text, usage_updates = _stream_tracked(llm, prompt, _resolve_model_name(llm), merged_state)
     _emit({"type": "stage_done", **writing})
     steps.append({"step": writing["stage"], "label": writing["label"], "detail": ""})
     return {
@@ -693,6 +914,8 @@ def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
 
 
 def _route_after_plan(state: AnalystState) -> str:
+    if state.get("intent") == "spatial_analysis":
+        return "run_spatial_tools"
     if state.get("intent") == "quantitative_sql":
         return "generate_sql"
     return "save_turn"
@@ -713,6 +936,7 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     graph = StateGraph(AnalystState)
     graph.add_node("load_session", lambda s: _load_session(s, dsn))
     graph.add_node("plan_and_resolve", lambda s: _plan_and_resolve(s, model, dsn))
+    graph.add_node("run_spatial_tools", lambda s: _run_spatial_tools(s, dsn))
     graph.add_node("generate_sql", lambda s: _generate_sql(s, model))
     graph.add_node("execute_sql", lambda s: _execute_sql(s, dsn))
     graph.add_node("handle_failure", _handle_failure)
@@ -724,8 +948,13 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     graph.add_conditional_edges(
         "plan_and_resolve",
         _route_after_plan,
-        {"generate_sql": "generate_sql", "save_turn": "save_turn"},
+        {
+            "run_spatial_tools": "run_spatial_tools",
+            "generate_sql": "generate_sql",
+            "save_turn": "save_turn",
+        },
     )
+    graph.add_edge("run_spatial_tools", "synthesize_answer")
     graph.add_edge("generate_sql", "execute_sql")
     graph.add_conditional_edges(
         "execute_sql",

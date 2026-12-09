@@ -2,29 +2,38 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CircleDot, LayoutList, MessageSquare, Shirt, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Chat" },
-  { href: "/players", label: "Players" },
-  { href: "/teams", label: "Teams" },
-  { href: "/matches", label: "Matches" },
+  { href: "/", label: "Chat", icon: MessageSquare },
+  { href: "/players", label: "Players", icon: Users },
+  { href: "/teams", label: "Teams", icon: Shirt },
+  { href: "/matches", label: "Matches", icon: LayoutList },
 ];
 
 export function SiteNav() {
   const pathname = usePathname();
 
   return (
-    <header className="h-14 border-b border-border bg-background">
-      <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4 sm:px-6">
+    <header className="sticky top-0 z-40 h-14 border-b border-border/80 bg-background/85 text-foreground backdrop-blur-md">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-3 sm:px-8">
         <Link
           href="/"
-          className="text-base font-semibold tracking-tight text-foreground"
+          className="group flex shrink-0 items-center gap-2.5 px-1 text-xs font-semibold tracking-tight text-foreground sm:text-sm"
         >
-          World Cup 2022
+          <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
+            <CircleDot aria-hidden="true" className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45" />
+          </span>
+          <span>
+            World Cup <span className="text-muted-foreground font-medium">2022</span>
+          </span>
         </Link>
 
-        <nav className="flex items-center gap-6" aria-label="Primary">
+        <nav
+          className="flex min-w-0 items-center gap-0.5 rounded-full border border-border/80 bg-secondary/70 p-1 sm:gap-1"
+          aria-label="Primary"
+        >
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/"
@@ -34,13 +43,15 @@ export function SiteNav() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "border-b-2 py-4 text-sm transition-colors",
+                  "flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs motion-safe:transition-all sm:px-3.5 sm:text-sm",
                   active
-                    ? "border-primary font-medium text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
+                    ? "bg-card font-semibold text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
                 )}
               >
+                <item.icon aria-hidden="true" className="hidden size-3.5 md:block" />
                 {item.label}
               </Link>
             );

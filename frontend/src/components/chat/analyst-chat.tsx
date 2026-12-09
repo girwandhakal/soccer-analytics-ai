@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import {
   AssistantRuntimeProvider,
   makeAssistantToolUI,
@@ -37,11 +37,21 @@ const VisualResponseToolUI = makeAssistantToolUI<VisualToolArgs, unknown>({
     if (!charts.length) return null;
 
     return (
-      <div className="my-2 flex flex-col gap-3 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+      <div className="my-2 flex flex-col gap-4 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
         {charts.map((chart) => {
           const dataset = datasetMap.get(chart.data_source);
           if (!dataset) return null;
-          return <ChartRenderer key={chart.id} chart={chart} dataset={dataset} />;
+          const secondaryDataset = chart.secondary_data_source
+            ? datasetMap.get(chart.secondary_data_source)
+            : undefined;
+          return (
+            <ChartRenderer
+              key={chart.id}
+              chart={chart}
+              dataset={dataset}
+              secondaryDataset={secondaryDataset}
+            />
+          );
         })}
       </div>
     );
@@ -148,13 +158,7 @@ function buildVisualPart(visuals: SSEVisualsEvent, turnId: string) {
 }
 
 export function AnalystChat() {
-  const [resetKey, setResetKey] = useState(0);
-  const handleReset = useCallback(() => setResetKey((key) => key + 1), []);
-  return <ChatSession key={resetKey} onReset={handleReset} />;
-}
-
-function ChatSession({ onReset }: { onReset: () => void }) {
-  // A new runtime also needs its own server conversation, even if the old turn is still unwinding.
+  // Each mount owns its own server conversation.
   const conversationIdRef = useRef<string | null>(null);
   const adapter = useMemo<ChatModelAdapter>(
     () => ({
@@ -230,24 +234,11 @@ function ChatSession({ onReset }: { onReset: () => void }) {
     },
   });
 
-  const ComposerExtra = useCallback(
-    () => (
-      <button
-        type="button"
-        onClick={onReset}
-        className="px-1.5 py-1 text-xs text-muted-foreground hover:text-primary transition-colors"
-      >
-        New chat
-      </button>
-    ),
-    [onReset],
-  );
-
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <VisualResponseToolUI />
       <div className="h-[calc(100dvh-3.5rem)]">
-        <Thread components={{ ComposerExtra }} />
+        <Thread />
       </div>
     </AssistantRuntimeProvider>
   );

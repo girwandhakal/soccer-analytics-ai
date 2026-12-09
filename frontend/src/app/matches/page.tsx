@@ -61,82 +61,86 @@ export default function MatchesPage() {
   }, [queryString]);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-2xl font-semibold tracking-tight">Matches</h1>
-        <span className="text-xs text-muted-foreground tabular-nums">
+    <div className="explorer-page">
+      <div className="explorer-heading">
+        <h1 className="page-title">Matches</h1>
+        <span className="rounded-full bg-accent px-3 py-1 text-xs text-primary tabular-nums">
           {matches.length} matches
         </span>
       </div>
 
-      <div className="mb-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-        <select
-          value={stage}
-          onChange={(e) => setStage(e.target.value)}
-          className="h-9 rounded-md border border-border bg-background px-2.5 text-sm outline-none focus:border-primary"
-          aria-label="Stage"
-        >
-          <option value="">All stages</option>
-          {STAGES.map((s) => (
-            <option key={s} value={s}>
-              {s}
-            </option>
-          ))}
-        </select>
+      <div className="explorer-grid">
+        <aside className="explorer-filters" aria-label="Filters">
+          <select
+            value={stage}
+            onChange={(e) => setStage(e.target.value)}
+            className="explorer-control"
+            aria-label="Stage"
+          >
+            <option value="">All stages</option>
+            {STAGES.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
 
-        <select
-          value={teamId}
-          onChange={(e) => setTeamId(e.target.value)}
-          className="h-9 rounded-md border border-border bg-background px-2.5 text-sm outline-none focus:border-primary"
-          aria-label="Team"
-        >
-          <option value="">All teams</option>
-          {teams.map((t) => (
-            <option key={t.team_id} value={t.team_id}>
-              {t.team_name}
-            </option>
-          ))}
-        </select>
-      </div>
+          <select
+            value={teamId}
+            onChange={(e) => setTeamId(e.target.value)}
+            className="explorer-control"
+            aria-label="Team"
+          >
+            <option value="">All teams</option>
+            {teams.map((t) => (
+              <option key={t.team_id} value={t.team_id}>
+                {t.team_name}
+              </option>
+            ))}
+          </select>
+        </aside>
 
-      {error && (
-        <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-          {error}
-        </p>
-      )}
+        <div className="min-w-0">
+          {error && (
+            <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          )}
 
-      {loading ? (
-        <p className="py-8 text-sm text-muted-foreground">Loading...</p>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {matches.map((m) => (
-            <Link
-              key={m.match_id}
-              href={`/matches/${m.match_id}`}
-              className="rounded-md border border-border bg-card/40 p-4 transition-colors hover:border-primary"
-            >
-              <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
-                <span>{m.stage_name}</span>
-                <span className="tabular-nums">{m.match_date}</span>
-              </div>
-              <div className="flex items-center justify-between gap-4 text-base font-medium">
-                <span className="truncate">{m.home_team_name}</span>
-                <span className="shrink-0 font-semibold tabular-nums text-primary">
-                  {m.home_score} – {m.away_score}
-                </span>
-                <span className="truncate text-right">{m.away_team_name}</span>
-              </div>
-              {m.home_xg !== null && m.away_xg !== null && (
-                <div className="mt-1.5 flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                  <span>xG {m.home_xg.toFixed(2)}</span>
-                  <span>{m.stadium_name ?? ""}</span>
-                  <span>xG {m.away_xg.toFixed(2)}</span>
-                </div>
-              )}
-            </Link>
-          ))}
+          {loading ? (
+            <p className="py-8 text-sm text-muted-foreground">Loading...</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {matches.map((m) => (
+                <Link
+                  key={m.match_id}
+                  href={`/matches/${m.match_id}`}
+                  className="fixture"
+                >
+                  <div className="mb-2 flex items-center justify-between text-xs text-muted-foreground">
+                    <span>{m.stage_name}</span>
+                    <span className="tabular-nums">{m.match_date}</span>
+                  </div>
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm font-semibold">
+                    <span className="wrap-break-word">{m.home_team_name}</span>
+                    <span className="rounded-lg bg-primary px-2.5 py-1 font-semibold text-primary-foreground tabular-nums">
+                      {m.home_score} – {m.away_score}
+                    </span>
+                    <span className="text-right wrap-break-word">{m.away_team_name}</span>
+                  </div>
+                  {m.home_xg !== null && m.away_xg !== null && (
+                    <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-2 text-xs text-muted-foreground tabular-nums">
+                      <span className="shrink-0">xG {m.home_xg.toFixed(2)}</span>
+                      <span className="text-center">{m.stadium_name}</span>
+                      <span className="shrink-0">xG {m.away_xg.toFixed(2)}</span>
+                    </div>
+                  )}
+                </Link>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }
