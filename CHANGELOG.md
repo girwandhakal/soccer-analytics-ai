@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-08 19:52 (-06:00) — Phase 2: Conversational SQL Analyst (`LangGraph` + `gpt-6-luna` + `SQLGlot`) (#9)
+
+### What changed
+- Added [004_create_ai_analyst_schema.sql](data/migrations/004_create_ai_analyst_schema.sql) and [005_add_turn_token_costs.sql](data/migrations/005_add_turn_token_costs.sql) creating `ai.conversations`, `ai.conversation_turns` (with token usage and estimated USD cost columns), and the read-only `analyst_readonly` PostgreSQL role scoped to `analytics.*`.
+- Added SQL safety and schema context modules under `backend/sql/` ([validator.py](backend/sql/validator.py), [executor.py](backend/sql/executor.py), [schema_context.py](backend/sql/schema_context.py)) and extended [db.py](data/ingestion/db.py) with `resolve_env` and `resolve_analyst_dsn`.
+- Added accent-insensitive player/team entity resolution ([resolve_entity.py](backend/tools/resolve_entity.py)) and the LangGraph analyst workflow ([state.py](backend/agents/state.py), [cost.py](backend/agents/cost.py), [graph.py](backend/agents/graph.py), [cli.py](backend/agents/cli.py)) supporting multi-turn entity/filter carryover, clarification, bounded SQL repair, and `--trace` node/cost output.
+- Added [test_sql_gate.py](tests/test_sql_gate.py) and [test_analyst_graph.py](tests/test_analyst_graph.py).
+
+### Why
+- Deliver a reliable, safe natural-language-to-SQL analyst over the Gold `analytics.*` layer with multi-turn memory, strict read-only database isolation, and cost/token observability ahead of the Phase 3 web API and UI.
+
+### Key design & implementation choices
+- **LLM selection (`gpt-6-luna`):** Replaced `gpt-5-mini` (scheduled for Dec 11, 2026 shutdown) with `gpt-6-luna` (active, `1.05M` context, \$0.10/1M input, \$0.50/1M output, eligible for OpenAI data-sharing complimentary daily tokens).
+- **Defense-in-depth SQL gate:** Combined SQLGlot PostgreSQL AST validation (single `SELECT`/`UNION`, `analytics.*` allowlist, `LIMIT <= 100`) with `SET TRANSACTION READ ONLY` + `SET LOCAL ROLE analyst_readonly` + `5000ms` timeout (Option A fallback to `DATABASE_URL`).
+- **Centralized token & cost tracking:** Tracked `input_tokens`, `cached_tokens`, `output_tokens`, `reasoning_tokens`, and `estimated_cost_usd` directly inside LangGraph node invocations so both `--trace` CLI runs and `ai.conversation_turns` persistence share one source of truth.
+
 ## 2026-12-08 17:18 (-06:00) — Phase 1 (Gold): Analytics Schema, Metric Catalog & Core-to-Analytics Build (#7)
 
 ### What changed
