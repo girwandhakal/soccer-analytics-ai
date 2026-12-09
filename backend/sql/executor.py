@@ -1,7 +1,7 @@
 """Read-only PostgreSQL query executor for validated analytics SQL."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -21,8 +21,9 @@ class QueryResult:
     truncated: bool
 
 
-def _serialize_value(value: Any) -> Any:
-    if isinstance(value, (date, datetime)):
+def serialize_value(value: Any) -> Any:
+    """Convert database scalars (dates, decimals, UUIDs) into JSON-safe primitives."""
+    if isinstance(value, (date, datetime, time)):
         return value.isoformat()
     if isinstance(value, timedelta):
         return str(value)
@@ -60,7 +61,7 @@ def execute_readonly_sql(
     truncated = len(fetched) > max_rows
     trimmed = fetched[:max_rows]
     rows = [
-        {col: _serialize_value(val) for col, val in zip(columns, raw_row)}
+        {col: serialize_value(val) for col, val in zip(columns, raw_row)}
         for raw_row in trimmed
     ]
     return QueryResult(

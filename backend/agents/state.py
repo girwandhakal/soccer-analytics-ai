@@ -21,6 +21,10 @@ class AnalystState(TypedDict, total=False):
     repair_attempts: int
     status: str
     answer_markdown: str
+    reasoning_steps: list[dict[str, Any]]
+    datasets: list[dict[str, Any]]
+    charts: list[dict[str, Any]]
+    client_turn_id: str | None
     model_name: str
     input_tokens: int
     cached_tokens: int

@@ -1,0 +1,37 @@
+import type { Metadata } from "next";
+import { JetBrains_Mono, Lora } from "next/font/google";
+import { SiteNav } from "@/components/site-nav";
+import "./globals.css";
+
+const lora = Lora({
+  variable: "--font-lora",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  variable: "--font-mono",
+  subsets: ["latin"],
+  weight: ["400", "500"],
+});
+
+export const metadata: Metadata = {
+  title: "World Cup 2022 Analytics",
+  description: "2022 FIFA World Cup Analytics & AI Analyst",
+};
+
+export default function RootLayout({
+  children,
+}: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html
+      lang="en"
+      className={`${lora.variable} ${jetbrainsMono.variable} h-full antialiased`}
+    >
+      <body className="min-h-full bg-background text-foreground flex flex-col">
+        <SiteNav />
+        <main className="flex-1">{children}</main>
+      </body>
+    </html>
+  );
+}

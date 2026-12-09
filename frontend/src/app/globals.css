@@ -1,0 +1,95 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "tw-shimmer";
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-lora), Georgia, serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
+  --font-heading: var(--font-lora), Georgia, serif;
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  @keyframes collapsible-down {
+    from {
+      height: 0;
+    }
+    to {
+      height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    }
+  }
+  @keyframes collapsible-up {
+    from {
+      height: var(--radix-collapsible-content-height, var(--collapsible-panel-height, auto));
+    }
+    to {
+      height: 0;
+    }
+  }
+}
+
+:root {
+  --background: #fffcf2;
+  --foreground: #252422;
+  --card: #f8f4e8;
+  --card-foreground: #252422;
+  --popover: #fffcf2;
+  --popover-foreground: #252422;
+  --primary: #29339b;
+  --primary-foreground: #fffcf2;
+  --secondary: #f2ede0;
+  --secondary-foreground: #252422;
+  --muted: #f2ede0;
+  --muted-foreground: #5e5b55;
+  --accent: rgba(41, 51, 155, 0.08);
+  --accent-foreground: #29339b;
+  --destructive: #a63429;
+  --border: rgba(37, 36, 34, 0.14);
+  --input: rgba(37, 36, 34, 0.18);
+  --ring: #29339b;
+  --radius: 6px;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    font-family: var(--font-lora), Georgia, serif;
+    background-color: #fffcf2;
+    color: #252422;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+  .shimmer {
+    --shimmer-color: #29339b;
+    --shimmer-speed: 140;
+  }
+}
+
+@custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));
+@custom-variant data-closed (&:where([data-state="closed"], [data-closed]:not([data-closed="false"])));

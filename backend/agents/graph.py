@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from langchain_openai import ChatOpenAI
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 import psycopg
 from psycopg.types.json import Jsonb
@@ -12,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from backend.agents.cost import TokenCostTracker, estimate_cost_usd
 from backend.agents.state import AnalystState
+from backend.api.visuals import build_visual_payload
 from backend.sql.executor import execute_readonly_sql
 from backend.sql.schema_context import build_schema_context
 from backend.sql.validator import SQLValidationError
@@ -73,6 +75,14 @@ def _format_history(history: list[dict[str, str]]) -> str:
     return "\n".join(f"Turn {i + 1} | {h['role']}: {h['content']}" for i, h in enumerate(history))
 
 
+def _append_step(
+    state: AnalystState, step: str, label: str, detail: str
+) -> list[dict[str, Any]]:
+    steps = list(state.get("reasoning_steps", []))
+    steps.append({"step": step, "label": label, "detail": detail})
+    return steps
+
+
 def _resolve_model_name(llm: Any) -> str:
     return str(
         getattr(llm, "model_name", None)
@@ -80,6 +90,42 @@ def _resolve_model_name(llm: Any) -> str:
         or resolve_env("OPENAI_MODEL", DEFAULT_MODEL)
         or DEFAULT_MODEL
     )
+
+
+def _emit(payload: dict[str, Any]) -> None:
+    try:
+        writer = get_stream_writer()
+        if writer is not None:
+            writer(payload)
+    except RuntimeError:
+        pass
+
+
+def _extract_text(content: Any) -> str:
+    if isinstance(content, list):
+        return "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+        )
+    return str(content or "")
+
+
+def _accumulate_usage(
+    tracker: TokenCostTracker, model_name: str, state: AnalystState
+) -> dict[str, Any]:
+    step = tracker.as_dict()
+    total_in = int(state.get("input_tokens", 0)) + step["input_tokens"]
+    total_cached = int(state.get("cached_tokens", 0)) + step["cached_tokens"]
+    total_out = int(state.get("output_tokens", 0)) + step["output_tokens"]
+    total_reasoning = int(state.get("reasoning_tokens", 0)) + step["reasoning_tokens"]
+    return {
+        "model_name": model_name,
+        "input_tokens": total_in,
+        "cached_tokens": total_cached,
+        "output_tokens": total_out,
+        "reasoning_tokens": total_reasoning,
+        "estimated_cost_usd": estimate_cost_usd(model_name, total_in, total_cached, total_out),
+        "last_step_usage": step,
+    }
 
 
 def _invoke_tracked(
@@ -90,21 +136,30 @@ def _invoke_tracked(
 ) -> tuple[Any, dict[str, Any]]:
     tracker = TokenCostTracker(model_name=model_name)
     result = runnable.invoke(prompt, config={"callbacks": [tracker]})
-    step = tracker.as_dict()
-    total_in = int(state.get("input_tokens", 0)) + step["input_tokens"]
-    total_cached = int(state.get("cached_tokens", 0)) + step["cached_tokens"]
-    total_out = int(state.get("output_tokens", 0)) + step["output_tokens"]
-    total_reasoning = int(state.get("reasoning_tokens", 0)) + step["reasoning_tokens"]
-    totals = {
-        "model_name": model_name,
-        "input_tokens": total_in,
-        "cached_tokens": total_cached,
-        "output_tokens": total_out,
-        "reasoning_tokens": total_reasoning,
-        "estimated_cost_usd": estimate_cost_usd(model_name, total_in, total_cached, total_out),
-        "last_step_usage": step,
-    }
-    return result, totals
+    return result, _accumulate_usage(tracker, model_name, state)
+
+
+def _stream_tracked(
+    llm: Any,
+    prompt: str,
+    model_name: str,
+    state: AnalystState,
+) -> tuple[str, dict[str, Any]]:
+    tracker = TokenCostTracker(model_name=model_name)
+    chunks: list[str] = []
+    if hasattr(llm, "stream"):
+        for chunk in llm.stream(prompt, config={"callbacks": [tracker]}):
+            delta = _extract_text(getattr(chunk, "content", chunk))
+            if delta:
+                chunks.append(delta)
+                _emit({"type": "text_delta", "delta": delta})
+        full_text = "".join(chunks).strip()
+    else:
+        response = llm.invoke(prompt, config={"callbacks": [tracker]})
+        full_text = _extract_text(getattr(response, "content", response)).strip()
+        if full_text:
+            _emit({"type": "text_delta", "delta": full_text})
+    return full_text, _accumulate_usage(tracker, model_name, state)
 
 
 def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
@@ -125,10 +180,19 @@ def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
             SELECT turn_index, user_message, answer_markdown, resolved_entities, effective_filters
             FROM ai.conversation_turns
             WHERE conversation_id = %s
+              AND turn_state = 'completed'
             ORDER BY turn_index ASC;
             """,
             (conv_id,),
         ).fetchall()
+        max_index_row = conn.execute(
+            """
+            SELECT COALESCE(MAX(turn_index), 0)
+            FROM ai.conversation_turns
+            WHERE conversation_id = %s AND turn_id <> %s;
+            """,
+            (conv_id, turn_id),
+        ).fetchone()
         conn.commit()
 
     history: list[dict[str, str]] = []
@@ -145,7 +209,7 @@ def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         if isinstance(filters_json, dict) and filters_json:
             prior_filters = dict(filters_json)
 
-    next_index = (rows[-1][0] + 1) if rows else 1
+    next_index = state.get("turn_index") or ((int(max_index_row[0]) if max_index_row else 0) + 1)
     return {
         "conversation_id": conv_id,
         "turn_id": turn_id,
@@ -160,6 +224,9 @@ def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         "query_rows": [],
         "query_truncated": False,
         "clarification_message": None,
+        "reasoning_steps": [],
+        "datasets": [],
+        "charts": [],
         "input_tokens": 0,
         "cached_tokens": 0,
         "output_tokens": 0,
@@ -174,6 +241,14 @@ def _plan_and_resolve(
     llm: Any,
     dsn: str | None,
 ) -> dict[str, Any]:
+    _emit(
+        {
+            "type": "stage",
+            "stage": "resolving_entities",
+            "label": "Resolving entities",
+            "detail": "Matching players, teams, and stage filters",
+        }
+    )
     planner = llm.with_structured_output(TurnPlan)
     prompt = (
         "You plan analytics queries for the 2022 FIFA World Cup dataset (64 matches, 32 teams).\n"
@@ -193,11 +268,26 @@ def _plan_and_resolve(
         filters["stage"] = plan.stage_filter
 
     if plan.intent == "unanswerable":
+        detail = plan.reason or "Out of 2022 World Cup dataset scope."
+        _emit(
+            {
+                "type": "stage_done",
+                "stage": "resolving_entities",
+                "label": "Resolving entities",
+                "detail": detail,
+            }
+        )
         return {
             **usage_updates,
             "intent": "unanswerable",
             "status": "unanswerable",
             "effective_filters": filters,
+            "reasoning_steps": _append_step(
+                state,
+                "plan_and_resolve",
+                "Resolving entities",
+                detail,
+            ),
             "answer_markdown": plan.reason
             or "This question is outside the scope of the 2022 FIFA World Cup analytics dataset.",
         }
@@ -232,6 +322,25 @@ def _plan_and_resolve(
 
     resolved = {"players": players_out, "teams": teams_out}
 
+    entity_summary = ", ".join(
+        [*(p["player_name"] for p in players_out), *(t["team_name"] for t in teams_out)]
+    )
+    plan_detail = f"Entities: {entity_summary or 'none'} | Stage: {filters.get('stage', 'all')}"
+    steps = _append_step(
+        state,
+        "plan_and_resolve",
+        "Resolving entities",
+        plan_detail,
+    )
+    _emit(
+        {
+            "type": "stage_done",
+            "stage": "resolving_entities",
+            "label": "Resolving entities",
+            "detail": plan_detail,
+        }
+    )
+
     if ambiguous_lines:
         msg = "Please clarify which entity you mean:\n- " + "\n- ".join(ambiguous_lines)
         return {
@@ -240,6 +349,7 @@ def _plan_and_resolve(
             "status": "clarification",
             "resolved_entities": resolved,
             "effective_filters": filters,
+            "reasoning_steps": steps,
             "clarification_message": msg,
             "answer_markdown": msg,
         }
@@ -254,6 +364,7 @@ def _plan_and_resolve(
             "status": "unanswerable",
             "resolved_entities": resolved,
             "effective_filters": filters,
+            "reasoning_steps": steps,
             "answer_markdown": msg,
         }
 
@@ -262,10 +373,19 @@ def _plan_and_resolve(
         "intent": "quantitative_sql",
         "resolved_entities": resolved,
         "effective_filters": filters,
+        "reasoning_steps": steps,
     }
 
 
 def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
+    _emit(
+        {
+            "type": "stage",
+            "stage": "generating_sql",
+            "label": "Generating SQL",
+            "detail": "Repairing query" if state.get("sql_error") else "Drafting analytical query",
+        }
+    )
     sql_llm = llm.with_structured_output(SQLCandidate)
     schema_context = build_schema_context()
     repair_note = ""
@@ -292,24 +412,103 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"User Question: {state['user_message']}"
     )
     candidate, usage_updates = _invoke_tracked(sql_llm, prompt, _resolve_model_name(llm), state)
-    return {**usage_updates, "generated_sql": candidate.sql}
+    steps = _append_step(
+        state,
+        "generate_sql",
+        "Generating SQL",
+        candidate.reasoning,
+    )
+    _emit(
+        {
+            "type": "stage_done",
+            "stage": "generating_sql",
+            "label": "Generating SQL",
+            "detail": candidate.reasoning,
+            "generated_sql": candidate.sql,
+        }
+    )
+    return {**usage_updates, "generated_sql": candidate.sql, "reasoning_steps": steps}
 
 
 def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     sql_text = state.get("generated_sql") or ""
+    tool_call_id = f"sql_{state.get('turn_id', 'turn')}_{int(state.get('repair_attempts', 0)) + 1}"
+    _emit(
+        {
+            "type": "stage",
+            "stage": "executing_sql",
+            "label": "Executing SQL",
+            "detail": "Running read-only query",
+        }
+    )
+    _emit(
+        {
+            "type": "tool_start",
+            "toolCallId": tool_call_id,
+            "toolName": "sql_query",
+            "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
+        }
+    )
     try:
         result = execute_readonly_sql(sql_text, dsn=dsn)
+        detail = f"Returned {result.row_count} row(s)" + (
+            " (truncated at 100)" if result.truncated else ""
+        )
+        steps = _append_step(state, "execute_sql", "Executing SQL", detail)
+        _emit(
+            {
+                "type": "tool_result",
+                "toolCallId": tool_call_id,
+                "toolName": "sql_query",
+                "args": {
+                    "sql": result.sql,
+                    "rowCount": result.row_count,
+                    "truncated": result.truncated,
+                },
+                "result": {"rowCount": result.row_count, "truncated": result.truncated},
+                "isError": False,
+            }
+        )
+        _emit(
+            {
+                "type": "stage_done",
+                "stage": "executing_sql",
+                "label": "Executing SQL",
+                "detail": detail,
+            }
+        )
         return {
             "generated_sql": result.sql,
             "query_columns": result.columns,
             "query_rows": result.rows,
             "query_truncated": result.truncated,
             "sql_error": None,
+            "reasoning_steps": steps,
         }
     except (SQLValidationError, psycopg.Error) as exc:
+        steps = _append_step(state, "execute_sql", "Executing SQL", str(exc))
+        _emit(
+            {
+                "type": "tool_result",
+                "toolCallId": tool_call_id,
+                "toolName": "sql_query",
+                "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
+                "result": {"error": str(exc)},
+                "isError": True,
+            }
+        )
+        _emit(
+            {
+                "type": "stage_done",
+                "stage": "executing_sql",
+                "label": "Executing SQL",
+                "detail": str(exc),
+            }
+        )
         return {
             "sql_error": str(exc),
             "repair_attempts": int(state.get("repair_attempts", 0)) + 1,
+            "reasoning_steps": steps,
         }
 
 
@@ -326,46 +525,100 @@ def _handle_failure(state: AnalystState) -> dict[str, Any]:
 
 def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
     rows = state.get("query_rows", [])
+    datasets, charts = build_visual_payload(
+        list(state.get("query_columns", [])),
+        list(rows),
+        title=state["user_message"][:80],
+        generated_sql=state.get("generated_sql"),
+        truncated=bool(state.get("query_truncated")),
+    )
+    serialized_datasets = [ds.model_dump() for ds in datasets]
+    serialized_charts = [ch.model_dump() for ch in charts]
+    if serialized_charts and serialized_datasets:
+        _emit(
+            {
+                "type": "visuals",
+                "datasets": serialized_datasets,
+                "charts": serialized_charts,
+            }
+        )
+
+    _emit({"type": "answer_start"})
+
     truncation_note = (
         "Note: Result set was truncated at 100 rows." if state.get("query_truncated") else ""
     )
+    stage = (state.get("effective_filters") or {}).get("stage", "all")
+    stage_line = f"Active Stage Filter: {stage}\n" if stage != "all" else ""
+    stage_rule = (
+        f"Mention that results are filtered to the {stage} stage. "
+        if stage != "all"
+        else "Do NOT mention stage filters or say 'all stages' / 'no stage filter'. "
+    )
     prompt = (
-        "Write a concise, accurate Markdown answer to the user's question using ONLY the SQL query results below.\n"
-        "Cite exact numbers, note active stage filters if applied, and state clearly if 0 rows matched.\n\n"
+        "Answer the user's question directly and concisely in Markdown using ONLY the SQL query results below.\n"
+        f"Cite exact numbers directly without meta-commentary. {stage_rule}"
+        "State clearly if 0 rows matched.\n\n"
         f"User Question: {state['user_message']}\n"
-        f"Effective Filters: {json.dumps(state.get('effective_filters', {}))}\n"
+        f"{stage_line}"
         f"Executed SQL:\n```sql\n{state.get('generated_sql')}\n```\n"
         f"Columns: {json.dumps(state.get('query_columns', []))}\n"
         f"Rows ({len(rows)}): {json.dumps(rows)}\n"
         f"{truncation_note}"
     )
-    response, usage_updates = _invoke_tracked(llm, prompt, _resolve_model_name(llm), state)
-    content = getattr(response, "content", response)
-    if isinstance(content, list):
-        content = "".join(
-            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
-        )
+    answer_text, usage_updates = _stream_tracked(llm, prompt, _resolve_model_name(llm), state)
     return {
         **usage_updates,
         "status": "answered",
-        "answer_markdown": str(content).strip(),
+        "answer_markdown": answer_text,
+        "reasoning_steps": list(state.get("reasoning_steps", [])),
+        "datasets": serialized_datasets,
+        "charts": serialized_charts,
     }
 
 
 def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     with psycopg.connect(resolve_dsn(dsn)) as conn:
+        # Upsert lets pre-reserved API in_flight rows transition atomically to completed.
         conn.execute(
             """
             INSERT INTO ai.conversation_turns (
-                turn_id, conversation_id, turn_index, user_message, status,
-                resolved_entities, effective_filters, generated_sql, result_rows,
-                answer_markdown, error_message, model_name, input_tokens,
-                cached_tokens, output_tokens, reasoning_tokens, estimated_cost_usd
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                turn_id, conversation_id, client_turn_id, turn_index, user_message,
+                status, turn_state, resolved_entities, effective_filters, generated_sql,
+                result_rows, answer_markdown, error_message, model_name, input_tokens,
+                cached_tokens, output_tokens, reasoning_tokens, estimated_cost_usd,
+                reasoning_steps, datasets, charts, updated_at
+            ) VALUES (
+                %s, %s, %s, %s, %s,
+                %s, 'completed', %s, %s, %s,
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s,
+                %s, %s, %s, now()
+            )
+            ON CONFLICT (turn_id) DO UPDATE SET
+                status = EXCLUDED.status,
+                turn_state = 'completed',
+                resolved_entities = EXCLUDED.resolved_entities,
+                effective_filters = EXCLUDED.effective_filters,
+                generated_sql = EXCLUDED.generated_sql,
+                result_rows = EXCLUDED.result_rows,
+                answer_markdown = EXCLUDED.answer_markdown,
+                error_message = EXCLUDED.error_message,
+                model_name = EXCLUDED.model_name,
+                input_tokens = EXCLUDED.input_tokens,
+                cached_tokens = EXCLUDED.cached_tokens,
+                output_tokens = EXCLUDED.output_tokens,
+                reasoning_tokens = EXCLUDED.reasoning_tokens,
+                estimated_cost_usd = EXCLUDED.estimated_cost_usd,
+                reasoning_steps = EXCLUDED.reasoning_steps,
+                datasets = EXCLUDED.datasets,
+                charts = EXCLUDED.charts,
+                updated_at = now();
             """,
             (
                 state["turn_id"],
                 state["conversation_id"],
+                state.get("client_turn_id"),
                 state["turn_index"],
                 state["user_message"],
                 state["status"],
@@ -381,6 +634,9 @@ def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
                 int(state.get("output_tokens", 0)),
                 int(state.get("reasoning_tokens", 0)),
                 float(state.get("estimated_cost_usd", 0.0)),
+                Jsonb(state.get("reasoning_steps") or []),
+                Jsonb(state.get("datasets") or []),
+                Jsonb(state.get("charts") or []),
             ),
         )
         conn.execute(

@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-12-08 20:40 (-06:00) — Phase 3: Website & Visual Responses (`FastAPI` REST/SSE + `Next.js` / `assistant-ui`) (#11)
+
+### What changed
+- Added [006_add_turn_api_contracts.sql](data/migrations/006_add_turn_api_contracts.sql) extending `ai.conversation_turns` with `client_turn_id`, `turn_state` (`in_flight`, `completed`, `error`), `reasoning_steps`, `datasets`, `charts`, `'partial'` status support, and unique indexes for idempotent retries and single in-flight turn enforcement.
+- Added FastAPI backend under `backend/api/` ([schemas.py](backend/api/schemas.py), [visuals.py](backend/api/visuals.py), [explorers.py](backend/api/explorers.py), [main.py](backend/api/main.py)) exposing `/api/v1/health`, `/api/v1/editions`, `/api/v1/players`, `/api/v1/teams`, `/api/v1/matches` (plus `/events`), and conversation lifecycle + SSE streaming (`POST /api/v1/conversations/{id}/turns`).
+- Extended [state.py](backend/agents/state.py) and [graph.py](backend/agents/graph.py) to track `reasoning_steps`, synthesize validated `datasets`/`charts` via `build_visual_payload`, and support atomic `in_flight` → `completed` turn updates.
+- Scaffolded Next.js App Router frontend under `frontend/` with `assistant-ui` (`Thread`, `Reasoning`, `ToolGroup`, `MarkdownText`, custom SSE `ChatModelAdapter`), ECharts visual components + table toggles ([chart-renderer.tsx](frontend/src/components/charts/chart-renderer.tsx), [data-table.tsx](frontend/src/components/charts/data-table.tsx)), `Lora` typography, and `#fffcf2` / `#29339b` / `#252422` theming across Chat, Player Explorer, Team Explorer, and Match Explorer.
+- Added [test_visual_contracts.py](tests/test_visual_contracts.py), [test_api_explorers.py](tests/test_api_explorers.py), and [test_api_chat_sse.py](tests/test_api_chat_sse.py).
+
+### Why
+- Deliver the Phase 3 web interface and visual response contract (`ARCHITECTURE.md` §9, §13–14) so users can explore 2022 World Cup players, teams, and matches or query the LangGraph analyst via streaming SSE with validated inline charts.
+
+### Key design & implementation choices
+- **Same-origin Next.js proxy:** Routed `/api/v1/:path*` through `next.config.ts` rewrites to FastAPI so browser REST and SSE `fetch` requests avoid cross-origin friction.
+- **Minimal `assistant-ui` integration:** Kept only `Thread`, collapsible `Reasoning`, `ToolFallback`, and `MarkdownText` wired to a custom `AsyncGenerator` SSE client, while rendering `visual_response` tool calls inline outside the collapsed tool-call group so charts appear immediately.
+- **Closed chart contract & DB-backed idempotency:** Enforced dataset/column validation in `backend/api/visuals.py` before persistence and used PostgreSQL row locks + partial unique indexes to guard `client_turn_id` retries and concurrent turns.
+
 ## 2026-12-08 19:52 (-06:00) — Phase 2: Conversational SQL Analyst (`LangGraph` + `gpt-6-luna` + `SQLGlot`) (#9)
 
 ### What changed
