@@ -201,7 +201,7 @@ def build_visual_payload(
                 ChartSpec(
                     id="chart_001",
                     type="pie_chart",
-                    title=title,
+                    title=f"{_humanize_column(value_key)} by {_humanize_column(preferred_label).lower()}",
                     data_source=dataset.id,
                     category_key=preferred_label,
                     y_key=value_key,

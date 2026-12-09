@@ -28,7 +28,7 @@ function buildChartOption(
         radius: "64%",
         center: ["50%", "45%"],
         stillShowZeroSum: false,
-        label: { position: "inside", formatter: "{d}%", color: "#fff" },
+        label: { position: "outside", formatter: "{d}%", color: baseTextStyle.color },
         data: dataset.rows.map((row) => ({
           name: String(row[category_key]),
           value: Number(row[y_key]),
