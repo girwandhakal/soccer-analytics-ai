@@ -85,6 +85,10 @@
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+  .shimmer {
+    --shimmer-color: #29339b;
+    --shimmer-speed: 140;
+  }
 }
 
 @custom-variant data-open (&:where([data-state="open"], [data-open]:not([data-open="false"])));

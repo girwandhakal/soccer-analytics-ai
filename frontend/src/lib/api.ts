@@ -310,6 +310,8 @@ export async function createConversation(): Promise<{ conversation_id: string }>
 
 export interface SSEProgressEvent {
   node: string;
+  stage?: string;
+  phase?: "start" | "done";
   label: string;
   detail: string;
   elapsed_ms: number;
@@ -317,9 +319,26 @@ export interface SSEProgressEvent {
   status?: string | null;
 }
 
+export interface SSEToolEvent {
+  toolCallId: string;
+  toolName: string;
+  args: Record<string, JsonScalar>;
+  result?: Record<string, JsonScalar>;
+  isError?: boolean;
+}
+
+export interface SSEVisualsEvent {
+  datasets: DatasetSpec[];
+  charts: ChartSpec[];
+}
+
 export type TurnStreamEvent =
   | { event: "turn_started"; data: { turn_id: string } }
   | { event: "progress"; data: SSEProgressEvent }
+  | { event: "tool_start"; data: SSEToolEvent }
+  | { event: "tool_result"; data: SSEToolEvent }
+  | { event: "visuals"; data: SSEVisualsEvent }
+  | { event: "text_delta"; data: { delta: string } }
   | { event: "response"; data: TurnResponsePayload };
 
 export async function* streamConversationTurn(
@@ -376,6 +395,14 @@ export async function* streamConversationTurn(
           yield { event: "turn_started", data: parsed as { turn_id: string } };
         } else if (eventName === "progress") {
           yield { event: "progress", data: parsed as SSEProgressEvent };
+        } else if (eventName === "tool_start") {
+          yield { event: "tool_start", data: parsed as SSEToolEvent };
+        } else if (eventName === "tool_result") {
+          yield { event: "tool_result", data: parsed as SSEToolEvent };
+        } else if (eventName === "visuals") {
+          yield { event: "visuals", data: parsed as SSEVisualsEvent };
+        } else if (eventName === "text_delta") {
+          yield { event: "text_delta", data: parsed as { delta: string } };
         } else if (eventName === "response") {
           receivedResponse = true;
           yield { event: "response", data: parsed as TurnResponsePayload };

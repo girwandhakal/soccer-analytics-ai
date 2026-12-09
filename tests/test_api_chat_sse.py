@@ -121,9 +121,16 @@ class TestApiChatSSE(unittest.TestCase):
         )
         self.assertEqual(sse_res.status_code, 200)
         events = _parse_sse(sse_res.text)
-        self.assertEqual(events[0][0], "turn_started")
-        self.assertTrue(any(ev == "progress" for ev, _ in events))
-        self.assertEqual(events[-1][0], "response")
+        event_names = [ev for ev, _ in events]
+        self.assertEqual(event_names[0], "turn_started")
+        self.assertIn("progress", event_names)
+        self.assertIn("tool_start", event_names)
+        self.assertIn("tool_result", event_names)
+        self.assertIn("visuals", event_names)
+        self.assertIn("text_delta", event_names)
+        self.assertEqual(event_names[-1], "response")
+        self.assertLess(event_names.index("tool_start"), event_names.index("tool_result"))
+        self.assertLess(event_names.index("tool_result"), event_names.index("text_delta"))
 
         final_payload = events[-1][1]
         self.assertEqual(final_payload["status"], "answered")

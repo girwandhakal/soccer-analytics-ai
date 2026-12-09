@@ -8,6 +8,7 @@ import {
   type ChatModelAdapter,
   type ChatModelRunResult,
 } from "@assistant-ui/react";
+import { CheckIcon, ChevronDownIcon, Loader2Icon, XCircleIcon } from "lucide-react";
 import { Thread } from "@/components/thread.aui";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
 import {
@@ -15,6 +16,8 @@ import {
   streamConversationTurn,
   type ChartSpec,
   type DatasetSpec,
+  type JsonScalar,
+  type SSEVisualsEvent,
 } from "@/lib/api";
 
 type VisualToolArgs = {
@@ -28,6 +31,20 @@ type SqlToolArgs = {
   truncated: boolean;
 };
 
+type StageEntry = {
+  key: string;
+  label: string;
+  detail: string;
+  phase: "start" | "done";
+};
+
+type SqlCallEntry = {
+  toolCallId: string;
+  args: SqlToolArgs;
+  result?: Record<string, JsonScalar>;
+  isError?: boolean;
+};
+
 const VisualResponseToolUI = makeAssistantToolUI<VisualToolArgs, unknown>({
   toolName: "visual_response",
   render: ({ args }) => {
@@ -37,7 +54,7 @@ const VisualResponseToolUI = makeAssistantToolUI<VisualToolArgs, unknown>({
     if (!charts.length) return null;
 
     return (
-      <div className="my-2 flex flex-col gap-3">
+      <div className="my-2 flex flex-col gap-3 animate-in fade-in slide-in-from-bottom-1 duration-200">
         {charts.map((chart) => {
           const dataset = datasetMap.get(chart.data_source);
           if (!dataset) return null;
@@ -52,20 +69,42 @@ function SqlQueryDisclosure({
   sql,
   rowCount,
   truncated,
-}: SqlToolArgs) {
+  running,
+  isError,
+}: SqlToolArgs & { running: boolean; isError: boolean }) {
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="my-1.5 text-xs text-muted-foreground">
+    <div className="my-2 text-xs text-muted-foreground">
       <button
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="hover:text-primary underline-offset-2 hover:underline transition-colors"
+        onClick={() => !running && setOpen((prev) => !prev)}
+        className="flex items-center gap-1.5 py-1 hover:text-foreground transition-colors"
       >
-        {open ? "Hide SQL" : `SQL (${rowCount} rows${truncated ? ", capped" : ""})`}
+        {running ? (
+          <Loader2Icon className="size-3.5 shrink-0 animate-spin text-primary" />
+        ) : isError ? (
+          <XCircleIcon className="size-3.5 shrink-0 text-destructive" />
+        ) : (
+          <CheckIcon className="size-3.5 shrink-0 text-primary" />
+        )}
+        <span className={running ? "shimmer text-foreground" : ""}>
+          {running
+            ? "Tool call: Executing SQL"
+            : isError
+              ? "Tool call: SQL failed"
+              : `Tool call: SQL (${rowCount} rows${truncated ? ", capped" : ""})`}
+        </span>
+        {!running && sql && (
+          <ChevronDownIcon
+            className={`size-3.5 transition-transform duration-200 ${
+              open ? "rotate-0" : "-rotate-90"
+            }`}
+          />
+        )}
       </button>
-      {open && (
-        <pre className="mt-1.5 overflow-x-auto rounded-md border border-border bg-card p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+      {open && sql && (
+        <pre className="mt-1 overflow-x-auto rounded-md border border-border bg-card p-2.5 font-mono text-[11px] leading-relaxed text-foreground animate-in fade-in slide-in-from-top-1 duration-150">
           {sql}
         </pre>
       )}
@@ -75,13 +114,16 @@ function SqlQueryDisclosure({
 
 const SqlQueryToolUI = makeAssistantToolUI<SqlToolArgs, unknown>({
   toolName: "sql_query",
-  render: ({ args }) => {
-    if (!args?.sql) return null;
+  render: ({ args, status, isError }) => {
+    const running = status?.type === "running";
+    if (!running && !args?.sql) return null;
     return (
       <SqlQueryDisclosure
-        sql={args.sql}
-        rowCount={args.rowCount}
-        truncated={args.truncated}
+        sql={args?.sql ?? ""}
+        rowCount={args?.rowCount ?? 0}
+        truncated={args?.truncated ?? false}
+        running={running}
+        isError={Boolean(isError)}
       />
     );
   },
@@ -109,9 +151,87 @@ function extractLastUserText(
   return "";
 }
 
+function toSqlToolArgs(args?: Record<string, JsonScalar>): SqlToolArgs {
+  return {
+    sql: String(args?.sql ?? ""),
+    rowCount: Number(args?.rowCount ?? 0),
+    truncated: Boolean(args?.truncated ?? false),
+  };
+}
+
+function formatStagesMarkdown(stages: Map<string, StageEntry>): string {
+  const lines: string[] = [];
+  for (const s of stages.values()) {
+    const prefix = s.phase === "start" ? "•" : "✓";
+    const suffix = s.phase === "start" ? "..." : "";
+    lines.push(
+      s.detail
+        ? `${prefix} **${s.label}** — ${s.detail}${suffix}`
+        : `${prefix} **${s.label}**${suffix}`,
+    );
+  }
+  return lines.join("\n\n");
+}
+
+function buildStreamParts(
+  stages: Map<string, StageEntry>,
+  sqlCalls: Map<string, SqlCallEntry>,
+  visuals: SSEVisualsEvent | null,
+  answerText: string,
+  opts: { reasoningDone: boolean; textDone: boolean },
+): NonNullable<ChatModelRunResult["content"]>[number][] {
+  const parts: NonNullable<ChatModelRunResult["content"]>[number][] = [];
+
+  if (stages.size > 0) {
+    parts.push({
+      type: "reasoning",
+      text: formatStagesMarkdown(stages),
+      status: opts.reasoningDone ? { type: "complete" } : { type: "running" },
+    });
+  }
+
+  for (const call of sqlCalls.values()) {
+    parts.push({
+      type: "tool-call",
+      toolCallId: call.toolCallId,
+      toolName: "sql_query",
+      args: call.args,
+      argsText: JSON.stringify(call.args),
+      ...(call.result !== undefined ? { result: call.result } : {}),
+      ...(call.isError ? { isError: true } : {}),
+    });
+  }
+
+  if (visuals && visuals.charts.length > 0 && visuals.datasets.length > 0) {
+    const visArgs: VisualToolArgs = {
+      charts: visuals.charts,
+      datasets: visuals.datasets,
+    };
+    parts.push({
+      type: "tool-call",
+      toolCallId: "visual_response_001",
+      toolName: "visual_response",
+      args: visArgs,
+      argsText: JSON.stringify(visArgs),
+      result: { rendered: visuals.charts.length },
+    });
+  }
+
+  if (answerText) {
+    parts.push({
+      type: "text",
+      text: answerText,
+      status: opts.textDone ? { type: "complete" } : { type: "running" },
+    });
+  }
+
+  return parts;
+}
+
 export function AnalystChat() {
   const conversationIdRef = useRef<string | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  const [liveStage, setLiveStage] = useState<string | null>(null);
 
   const adapter = useMemo<ChatModelAdapter>(
     () => ({
@@ -122,85 +242,141 @@ export function AnalystChat() {
           return;
         }
 
-        if (!conversationIdRef.current) {
-          const created = await createConversation();
-          conversationIdRef.current = created.conversation_id;
-        }
+        setLiveStage("Resolving entities");
 
-        const clientTurnId = crypto.randomUUID();
-        const reasoningLines: string[] = [];
-        let latestSql = "";
-
-        for await (const ev of streamConversationTurn(
-          conversationIdRef.current,
-          clientTurnId,
-          userMessage,
-          abortSignal,
-        )) {
-          if (ev.event === "progress") {
-            if (ev.data.generated_sql) latestSql = ev.data.generated_sql;
-            const line = ev.data.detail
-              ? `- **${ev.data.label}** — ${ev.data.detail}`
-              : `- **${ev.data.label}**`;
-            reasoningLines.push(line);
-            yield {
-              content: [{ type: "reasoning", text: reasoningLines.join("\n") }],
-            };
-          } else if (ev.event === "response") {
-            const finalPayload = ev.data;
-            const parts: NonNullable<ChatModelRunResult["content"]>[number][] = [];
-
-            const finalReasoning =
-              finalPayload.reasoning_steps.length > 0
-                ? finalPayload.reasoning_steps
-                    .map((s) => (s.detail ? `- **${s.label}** — ${s.detail}` : `- **${s.label}**`))
-                    .join("\n")
-                : reasoningLines.join("\n");
-
-            if (finalReasoning) {
-              parts.push({ type: "reasoning", text: finalReasoning });
-            }
-
-            if (finalPayload.generated_sql || latestSql) {
-              const rowCount = finalPayload.datasets[0]?.rows.length ?? 0;
-              const truncated = finalPayload.datasets[0]?.provenance.truncated ?? false;
-              const sqlArgs: SqlToolArgs = {
-                sql: finalPayload.generated_sql ?? latestSql,
-                rowCount,
-                truncated,
-              };
-              parts.push({
-                type: "tool-call",
-                toolCallId: `sql_${finalPayload.turn_id}`,
-                toolName: "sql_query",
-                args: sqlArgs,
-                argsText: JSON.stringify(sqlArgs),
-                result: { rowCount },
-              });
-            }
-
-            if (finalPayload.charts.length > 0 && finalPayload.datasets.length > 0) {
-              const visArgs: VisualToolArgs = {
-                charts: finalPayload.charts,
-                datasets: finalPayload.datasets,
-              };
-              parts.push({
-                type: "tool-call",
-                toolCallId: `vis_${finalPayload.turn_id}`,
-                toolName: "visual_response",
-                args: visArgs,
-                argsText: JSON.stringify(visArgs),
-                result: { rendered: finalPayload.charts.length },
-              });
-            }
-
-            parts.push({
-              type: "text",
-              text: finalPayload.answer_markdown,
-            });
-
-            yield { content: parts };
+        try {
+          if (!conversationIdRef.current) {
+            const created = await createConversation();
+            conversationIdRef.current = created.conversation_id;
           }
+
+          const clientTurnId = crypto.randomUUID();
+          const stages = new Map<string, StageEntry>();
+          const sqlCalls = new Map<string, SqlCallEntry>();
+          let visuals: SSEVisualsEvent | null = null;
+          let answerText = "";
+          let reasoningDone = false;
+
+          for await (const ev of streamConversationTurn(
+            conversationIdRef.current,
+            clientTurnId,
+            userMessage,
+            abortSignal,
+          )) {
+            if (ev.event === "progress") {
+              const stageKey = ev.data.stage || ev.data.node || ev.data.label;
+              const phase = ev.data.phase ?? "done";
+              stages.set(stageKey, {
+                key: stageKey,
+                label: ev.data.label,
+                detail: ev.data.detail,
+                phase,
+              });
+              if (ev.data.stage === "streaming_answer") {
+                reasoningDone = true;
+              }
+              setLiveStage(ev.data.label);
+              yield {
+                content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
+                  reasoningDone,
+                  textDone: false,
+                }),
+              };
+            } else if (ev.event === "tool_start") {
+              setLiveStage("Tool call");
+              sqlCalls.set(ev.data.toolCallId, {
+                toolCallId: ev.data.toolCallId,
+                args: toSqlToolArgs(ev.data.args),
+              });
+              yield {
+                content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
+                  reasoningDone,
+                  textDone: false,
+                }),
+              };
+            } else if (ev.event === "tool_result") {
+              sqlCalls.set(ev.data.toolCallId, {
+                toolCallId: ev.data.toolCallId,
+                args: toSqlToolArgs(ev.data.args),
+                result: ev.data.result ?? { done: true },
+                isError: ev.data.isError,
+              });
+              yield {
+                content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
+                  reasoningDone,
+                  textDone: false,
+                }),
+              };
+            } else if (ev.event === "visuals") {
+              reasoningDone = true;
+              visuals = ev.data;
+              yield {
+                content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
+                  reasoningDone: true,
+                  textDone: false,
+                }),
+              };
+            } else if (ev.event === "text_delta") {
+              reasoningDone = true;
+              setLiveStage("Streaming answer");
+              answerText += ev.data.delta;
+              yield {
+                content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
+                  reasoningDone: true,
+                  textDone: false,
+                }),
+              };
+            } else if (ev.event === "response") {
+              const finalPayload = ev.data;
+              if (finalPayload.reasoning_steps.length > 0) {
+                stages.clear();
+                for (const s of finalPayload.reasoning_steps) {
+                  stages.set(s.step, {
+                    key: s.step,
+                    label: s.label,
+                    detail: s.detail,
+                    phase: "done",
+                  });
+                }
+              }
+              if (
+                finalPayload.generated_sql &&
+                sqlCalls.size === 0
+              ) {
+                const rowCount = finalPayload.datasets[0]?.rows.length ?? 0;
+                const truncated =
+                  finalPayload.datasets[0]?.provenance.truncated ?? false;
+                sqlCalls.set(`sql_${finalPayload.turn_id}`, {
+                  toolCallId: `sql_${finalPayload.turn_id}`,
+                  args: {
+                    sql: finalPayload.generated_sql,
+                    rowCount,
+                    truncated,
+                  },
+                  result: { rowCount },
+                });
+              }
+              if (
+                finalPayload.charts.length > 0 &&
+                finalPayload.datasets.length > 0
+              ) {
+                visuals = {
+                  charts: finalPayload.charts,
+                  datasets: finalPayload.datasets,
+                };
+              }
+              answerText = finalPayload.answer_markdown;
+
+              yield {
+                content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
+                  reasoningDone: true,
+                  textDone: true,
+                }),
+              };
+            }
+          }
+        } finally {
+          setLiveStage(null);
         }
       },
     }),
@@ -209,6 +385,7 @@ export function AnalystChat() {
 
   const handleReset = () => {
     conversationIdRef.current = null;
+    setLiveStage(null);
     setResetKey((k) => k + 1);
   };
 
@@ -216,6 +393,7 @@ export function AnalystChat() {
     <ChatSession
       key={resetKey}
       adapter={adapter}
+      liveStage={liveStage}
       onReset={handleReset}
     />
   );
@@ -223,9 +401,11 @@ export function AnalystChat() {
 
 function ChatSession({
   adapter,
+  liveStage,
   onReset,
 }: {
   adapter: ChatModelAdapter;
+  liveStage: string | null;
   onReset: () => void;
 }) {
   const runtime = useLocalRuntime(adapter, {
@@ -243,6 +423,7 @@ function ChatSession({
       <div className="h-[calc(100dvh-3.5rem)]">
         <Thread
           components={{
+            liveStage,
             ComposerExtra: () => (
               <button
                 type="button"

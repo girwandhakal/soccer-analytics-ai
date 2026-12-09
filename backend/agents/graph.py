@@ -5,6 +5,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from langchain_openai import ChatOpenAI
+from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 import psycopg
 from psycopg.types.json import Jsonb
@@ -91,20 +92,32 @@ def _resolve_model_name(llm: Any) -> str:
     )
 
 
-def _invoke_tracked(
-    runnable: Any,
-    prompt: str,
-    model_name: str,
-    state: AnalystState,
-) -> tuple[Any, dict[str, Any]]:
-    tracker = TokenCostTracker(model_name=model_name)
-    result = runnable.invoke(prompt, config={"callbacks": [tracker]})
+def _emit(payload: dict[str, Any]) -> None:
+    try:
+        writer = get_stream_writer()
+        if writer is not None:
+            writer(payload)
+    except RuntimeError:
+        pass
+
+
+def _extract_text(content: Any) -> str:
+    if isinstance(content, list):
+        return "".join(
+            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
+        )
+    return str(content or "")
+
+
+def _accumulate_usage(
+    tracker: TokenCostTracker, model_name: str, state: AnalystState
+) -> dict[str, Any]:
     step = tracker.as_dict()
     total_in = int(state.get("input_tokens", 0)) + step["input_tokens"]
     total_cached = int(state.get("cached_tokens", 0)) + step["cached_tokens"]
     total_out = int(state.get("output_tokens", 0)) + step["output_tokens"]
     total_reasoning = int(state.get("reasoning_tokens", 0)) + step["reasoning_tokens"]
-    totals = {
+    return {
         "model_name": model_name,
         "input_tokens": total_in,
         "cached_tokens": total_cached,
@@ -113,7 +126,40 @@ def _invoke_tracked(
         "estimated_cost_usd": estimate_cost_usd(model_name, total_in, total_cached, total_out),
         "last_step_usage": step,
     }
-    return result, totals
+
+
+def _invoke_tracked(
+    runnable: Any,
+    prompt: str,
+    model_name: str,
+    state: AnalystState,
+) -> tuple[Any, dict[str, Any]]:
+    tracker = TokenCostTracker(model_name=model_name)
+    result = runnable.invoke(prompt, config={"callbacks": [tracker]})
+    return result, _accumulate_usage(tracker, model_name, state)
+
+
+def _stream_tracked(
+    llm: Any,
+    prompt: str,
+    model_name: str,
+    state: AnalystState,
+) -> tuple[str, dict[str, Any]]:
+    tracker = TokenCostTracker(model_name=model_name)
+    chunks: list[str] = []
+    if hasattr(llm, "stream"):
+        for chunk in llm.stream(prompt, config={"callbacks": [tracker]}):
+            delta = _extract_text(getattr(chunk, "content", chunk))
+            if delta:
+                chunks.append(delta)
+                _emit({"type": "text_delta", "delta": delta})
+        full_text = "".join(chunks).strip()
+    else:
+        response = llm.invoke(prompt, config={"callbacks": [tracker]})
+        full_text = _extract_text(getattr(response, "content", response)).strip()
+        if full_text:
+            _emit({"type": "text_delta", "delta": full_text})
+    return full_text, _accumulate_usage(tracker, model_name, state)
 
 
 def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
@@ -195,6 +241,14 @@ def _plan_and_resolve(
     llm: Any,
     dsn: str | None,
 ) -> dict[str, Any]:
+    _emit(
+        {
+            "type": "stage",
+            "stage": "resolving_entities",
+            "label": "Resolving entities",
+            "detail": "Matching players, teams, and stage filters",
+        }
+    )
     planner = llm.with_structured_output(TurnPlan)
     prompt = (
         "You plan analytics queries for the 2022 FIFA World Cup dataset (64 matches, 32 teams).\n"
@@ -214,6 +268,15 @@ def _plan_and_resolve(
         filters["stage"] = plan.stage_filter
 
     if plan.intent == "unanswerable":
+        detail = plan.reason or "Out of 2022 World Cup dataset scope."
+        _emit(
+            {
+                "type": "stage_done",
+                "stage": "resolving_entities",
+                "label": "Resolving entities",
+                "detail": detail,
+            }
+        )
         return {
             **usage_updates,
             "intent": "unanswerable",
@@ -222,8 +285,8 @@ def _plan_and_resolve(
             "reasoning_steps": _append_step(
                 state,
                 "plan_and_resolve",
-                "Scope check",
-                plan.reason or "Out of 2022 World Cup dataset scope.",
+                "Resolving entities",
+                detail,
             ),
             "answer_markdown": plan.reason
             or "This question is outside the scope of the 2022 FIFA World Cup analytics dataset.",
@@ -262,11 +325,20 @@ def _plan_and_resolve(
     entity_summary = ", ".join(
         [*(p["player_name"] for p in players_out), *(t["team_name"] for t in teams_out)]
     )
+    plan_detail = f"Entities: {entity_summary or 'none'} | Stage: {filters.get('stage', 'all')}"
     steps = _append_step(
         state,
         "plan_and_resolve",
-        "Resolve entities & filters",
-        f"Entities: {entity_summary or 'none'} | Stage: {filters.get('stage', 'all')}",
+        "Resolving entities",
+        plan_detail,
+    )
+    _emit(
+        {
+            "type": "stage_done",
+            "stage": "resolving_entities",
+            "label": "Resolving entities",
+            "detail": plan_detail,
+        }
     )
 
     if ambiguous_lines:
@@ -306,6 +378,14 @@ def _plan_and_resolve(
 
 
 def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
+    _emit(
+        {
+            "type": "stage",
+            "stage": "generating_sql",
+            "label": "Generating SQL",
+            "detail": "Repairing query" if state.get("sql_error") else "Drafting analytical query",
+        }
+    )
     sql_llm = llm.with_structured_output(SQLCandidate)
     schema_context = build_schema_context()
     repair_note = ""
@@ -335,22 +415,67 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
     steps = _append_step(
         state,
         "generate_sql",
-        "SQL repair" if state.get("sql_error") else "Generate SQL",
+        "Generating SQL",
         candidate.reasoning,
+    )
+    _emit(
+        {
+            "type": "stage_done",
+            "stage": "generating_sql",
+            "label": "Generating SQL",
+            "detail": candidate.reasoning,
+            "generated_sql": candidate.sql,
+        }
     )
     return {**usage_updates, "generated_sql": candidate.sql, "reasoning_steps": steps}
 
 
 def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     sql_text = state.get("generated_sql") or ""
+    tool_call_id = f"sql_{state.get('turn_id', 'turn')}_{int(state.get('repair_attempts', 0)) + 1}"
+    _emit(
+        {
+            "type": "stage",
+            "stage": "executing_sql",
+            "label": "Executing SQL",
+            "detail": "Running read-only query",
+        }
+    )
+    _emit(
+        {
+            "type": "tool_start",
+            "toolCallId": tool_call_id,
+            "toolName": "sql_query",
+            "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
+        }
+    )
     try:
         result = execute_readonly_sql(sql_text, dsn=dsn)
-        steps = _append_step(
-            state,
-            "execute_sql",
-            "Execute read-only SQL",
-            f"Returned {result.row_count} row(s)"
-            + (" (truncated at 100)" if result.truncated else ""),
+        detail = f"Returned {result.row_count} row(s)" + (
+            " (truncated at 100)" if result.truncated else ""
+        )
+        steps = _append_step(state, "execute_sql", "Executing SQL", detail)
+        _emit(
+            {
+                "type": "tool_result",
+                "toolCallId": tool_call_id,
+                "toolName": "sql_query",
+                "args": {
+                    "sql": result.sql,
+                    "rowCount": result.row_count,
+                    "truncated": result.truncated,
+                },
+                "result": {"rowCount": result.row_count, "truncated": result.truncated},
+                "isError": False,
+            }
+        )
+        _emit(
+            {
+                "type": "stage_done",
+                "stage": "executing_sql",
+                "label": "Executing SQL",
+                "detail": detail,
+            }
         )
         return {
             "generated_sql": result.sql,
@@ -361,11 +486,24 @@ def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
             "reasoning_steps": steps,
         }
     except (SQLValidationError, psycopg.Error) as exc:
-        steps = _append_step(
-            state,
-            "execute_sql",
-            "SQL validation/execution failed",
-            str(exc),
+        steps = _append_step(state, "execute_sql", "Executing SQL", str(exc))
+        _emit(
+            {
+                "type": "tool_result",
+                "toolCallId": tool_call_id,
+                "toolName": "sql_query",
+                "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
+                "result": {"error": str(exc)},
+                "isError": True,
+            }
+        )
+        _emit(
+            {
+                "type": "stage_done",
+                "stage": "executing_sql",
+                "label": "Executing SQL",
+                "detail": str(exc),
+            }
         )
         return {
             "sql_error": str(exc),
@@ -387,6 +525,33 @@ def _handle_failure(state: AnalystState) -> dict[str, Any]:
 
 def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
     rows = state.get("query_rows", [])
+    datasets, charts = build_visual_payload(
+        list(state.get("query_columns", [])),
+        list(rows),
+        title=state["user_message"][:80],
+        generated_sql=state.get("generated_sql"),
+        truncated=bool(state.get("query_truncated")),
+    )
+    serialized_datasets = [ds.model_dump() for ds in datasets]
+    serialized_charts = [ch.model_dump() for ch in charts]
+    if serialized_charts and serialized_datasets:
+        _emit(
+            {
+                "type": "visuals",
+                "datasets": serialized_datasets,
+                "charts": serialized_charts,
+            }
+        )
+
+    _emit(
+        {
+            "type": "stage",
+            "stage": "streaming_answer",
+            "label": "Streaming answer",
+            "detail": f"Writing answer from {len(rows)} row(s)",
+        }
+    )
+
     truncation_note = (
         "Note: Result set was truncated at 100 rows." if state.get("query_truncated") else ""
     )
@@ -400,32 +565,20 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"Rows ({len(rows)}): {json.dumps(rows)}\n"
         f"{truncation_note}"
     )
-    response, usage_updates = _invoke_tracked(llm, prompt, _resolve_model_name(llm), state)
-    content = getattr(response, "content", response)
-    if isinstance(content, list):
-        content = "".join(
-            part.get("text", "") if isinstance(part, dict) else str(part) for part in content
-        )
-    datasets, charts = build_visual_payload(
-        list(state.get("query_columns", [])),
-        list(rows),
-        title=state["user_message"][:80],
-        generated_sql=state.get("generated_sql"),
-        truncated=bool(state.get("query_truncated")),
-    )
+    answer_text, usage_updates = _stream_tracked(llm, prompt, _resolve_model_name(llm), state)
     steps = _append_step(
         state,
         "synthesize_answer",
-        "Synthesize answer & visuals",
+        "Streaming answer",
         f"{len(charts)} visual(s), {len(rows)} row(s)",
     )
     return {
         **usage_updates,
         "status": "answered",
-        "answer_markdown": str(content).strip(),
+        "answer_markdown": answer_text,
         "reasoning_steps": steps,
-        "datasets": [ds.model_dump() for ds in datasets],
-        "charts": [ch.model_dump() for ch in charts],
+        "datasets": serialized_datasets,
+        "charts": serialized_charts,
     }
 
 

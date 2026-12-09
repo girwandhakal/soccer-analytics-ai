@@ -86,6 +86,7 @@ export type ThreadComponents = {
     | ComponentType<PropsWithChildren<{ group: ThreadGroupPart }>>
     | undefined;
   ComposerExtra?: ComponentType | undefined;
+  liveStage?: string | null | undefined;
 };
 
 const baseGroupBy = groupPartByType({
@@ -98,8 +99,11 @@ const messageGroupBy = (
   part: Parameters<typeof baseGroupBy>[0],
   context?: Parameters<typeof baseGroupBy>[1],
 ) => {
-  // Keep visual charts/tables inline rather than collapsed inside the tool-call group.
-  if (part.type === "tool-call" && part.toolName === "visual_response") {
+  // Render SQL tool-call status and visual charts inline in exact execution order.
+  if (
+    part.type === "tool-call" &&
+    (part.toolName === "visual_response" || part.toolName === "sql_query")
+  ) {
     return [] as const;
   }
   return baseGroupBy(part, context);
@@ -298,12 +302,13 @@ const AssistantMessage: FC = () => {
     ToolFallback: ToolFallbackComponent = ToolFallback,
     ToolGroup,
     ReasoningGroup,
+    liveStage,
   } = useContext(ThreadComponentsContext);
 
   return (
     <MessagePrimitive.Root
       data-role="assistant"
-      className="relative -mb-5 pb-5"
+      className="relative -mb-5 pb-5 animate-in fade-in slide-in-from-bottom-1 duration-200"
     >
       <div className="leading-relaxed text-foreground wrap-break-word">
         <MessagePrimitive.GroupedParts groupBy={messageGroupBy}>
@@ -322,10 +327,13 @@ const AssistantMessage: FC = () => {
                   return <ReasoningGroup group={part}>{children}</ReasoningGroup>;
                 }
                 const running = part.status.type === "running";
+                const triggerLabel =
+                  running && liveStage ? liveStage : "Reasoning";
                 return (
                   <ReasoningRoot streaming={running}>
                     <ReasoningTrigger
                       active={running}
+                      label={triggerLabel}
                       duration={reasoningDuration(part.timing)}
                     />
                     <ReasoningContent aria-busy={running}>
@@ -343,10 +351,10 @@ const AssistantMessage: FC = () => {
               case "indicator":
                 return (
                   <span
-                    className="inline-block animate-pulse text-sm text-primary"
+                    className="inline-block py-1 text-sm text-muted-foreground shimmer"
                     aria-label="Working"
                   >
-                    ...
+                    {liveStage || "Thinking"}
                   </span>
                 );
               default:

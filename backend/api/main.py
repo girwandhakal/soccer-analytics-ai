@@ -71,40 +71,6 @@ def _row_to_turn_payload(row: dict[str, Any], *, replayed: bool = False) -> Turn
     )
 
 
-def _node_progress_payload(
-    node_name: str,
-    update: dict[str, Any] | None,
-    elapsed_ms: int,
-) -> dict[str, Any]:
-    update = update or {}
-    steps = update.get("reasoning_steps") or []
-    latest_step = steps[-1] if steps else None
-
-    labels = {
-        "load_session": "Loading conversation context",
-        "plan_and_resolve": "Resolving entities and filters",
-        "generate_sql": "Repairing SQL" if update.get("sql_error") else "Drafting analytical SQL",
-        "execute_sql": "Executing read-only query",
-        "synthesize_answer": "Composing answer and visuals",
-        "handle_failure": "Handling query failure",
-        "save_turn": "Persisting response",
-    }
-    detail = latest_step.get("detail") if isinstance(latest_step, dict) else ""
-    if not detail and node_name == "generate_sql" and update.get("generated_sql"):
-        detail = "SQL candidate generated"
-    if not detail and node_name == "load_session":
-        detail = f"Turn #{update.get('turn_index', 1)}"
-
-    return {
-        "node": node_name,
-        "label": labels.get(node_name, node_name),
-        "detail": detail,
-        "elapsed_ms": elapsed_ms,
-        "generated_sql": update.get("generated_sql"),
-        "status": update.get("status"),
-    }
-
-
 def _reserve_turn(
     dsn: str | None,
     conv_str: str,
@@ -524,21 +490,33 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
                 accumulated: dict[str, Any] = dict(initial_state)
                 prev_ts = time.perf_counter()
 
-                for chunk in graph_app.stream(initial_state, stream_mode="updates"):
+                for mode, chunk in graph_app.stream(
+                    initial_state, stream_mode=["custom", "updates"]
+                ):
                     now = time.perf_counter()
                     elapsed_ms = int((now - prev_ts) * 1000)
                     prev_ts = now
-                    for node_name, update in chunk.items():
-                        if isinstance(update, dict):
-                            accumulated.update(update)
-                        yield _sse_event(
-                            "progress",
-                            _node_progress_payload(
-                                node_name,
-                                update if isinstance(update, dict) else None,
-                                elapsed_ms,
-                            ),
-                        )
+                    if mode == "custom" and isinstance(chunk, dict):
+                        ev_type = chunk.get("type")
+                        if ev_type in {"stage", "stage_done"}:
+                            yield _sse_event(
+                                "progress",
+                                {
+                                    "node": chunk.get("stage", ""),
+                                    "stage": chunk.get("stage", ""),
+                                    "phase": "start" if ev_type == "stage" else "done",
+                                    "label": chunk.get("label", ""),
+                                    "detail": chunk.get("detail", ""),
+                                    "elapsed_ms": elapsed_ms,
+                                    "generated_sql": chunk.get("generated_sql"),
+                                },
+                            )
+                        elif ev_type in {"tool_start", "tool_result", "visuals", "text_delta"}:
+                            yield _sse_event(ev_type, chunk)
+                    elif mode == "updates" and isinstance(chunk, dict):
+                        for update in chunk.values():
+                            if isinstance(update, dict):
+                                accumulated.update(update)
 
                 payload = TurnResponsePayload(
                     turn_id=turn_id,

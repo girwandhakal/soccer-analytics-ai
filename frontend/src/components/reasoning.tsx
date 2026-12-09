@@ -194,7 +194,10 @@ function ReasoningTrigger({
     >
       <BrainIcon
         data-slot="reasoning-trigger-icon"
-        className="aui-reasoning-trigger-icon size-4 shrink-0"
+        className={cn(
+          "aui-reasoning-trigger-icon size-4 shrink-0 transition-colors",
+          active && "animate-pulse text-primary",
+        )}
       />
       <span
         data-slot="reasoning-trigger-label"
