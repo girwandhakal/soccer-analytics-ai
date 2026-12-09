@@ -129,6 +129,23 @@ const SqlQueryToolUI = makeAssistantToolUI<SqlToolArgs, unknown>({
   },
 });
 
+const MIN_STAGE_DURATION_MS = 450;
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0 || signal?.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 const STARTER_PROMPTS = [
   "Top 10 goal scorers in the 2022 World Cup",
   "Compare Messi and Mbappe's attacking contributions",
@@ -256,6 +273,13 @@ export function AnalystChat() {
           let visuals: SSEVisualsEvent | null = null;
           let answerText = "";
           let reasoningDone = false;
+          let stageStartedAt = performance.now();
+          let toolStartedAt = 0;
+
+          const waitMinWindow = (startedAt: number) =>
+            startedAt > 0
+              ? sleepWithAbort(MIN_STAGE_DURATION_MS - (performance.now() - startedAt), abortSignal)
+              : Promise.resolve();
 
           for await (const ev of streamConversationTurn(
             conversationIdRef.current,
@@ -266,6 +290,11 @@ export function AnalystChat() {
             if (ev.event === "progress") {
               const stageKey = ev.data.stage || ev.data.node || ev.data.label;
               const phase = ev.data.phase ?? "done";
+              if (phase === "start") {
+                stageStartedAt = performance.now();
+              } else {
+                await waitMinWindow(stageStartedAt);
+              }
               stages.set(stageKey, {
                 key: stageKey,
                 label: ev.data.label,
@@ -280,6 +309,7 @@ export function AnalystChat() {
                 }),
               };
             } else if (ev.event === "tool_start") {
+              toolStartedAt = performance.now();
               setLiveStage("Tool call");
               sqlCalls.set(ev.data.toolCallId, {
                 toolCallId: ev.data.toolCallId,
@@ -292,6 +322,8 @@ export function AnalystChat() {
                 }),
               };
             } else if (ev.event === "tool_result") {
+              await waitMinWindow(toolStartedAt);
+              toolStartedAt = 0;
               sqlCalls.set(ev.data.toolCallId, {
                 toolCallId: ev.data.toolCallId,
                 args: toSqlToolArgs(ev.data.args),
@@ -305,6 +337,7 @@ export function AnalystChat() {
                 }),
               };
             } else if (ev.event === "visuals") {
+              await waitMinWindow(stageStartedAt);
               reasoningDone = true;
               visuals = ev.data;
               yield {
@@ -314,6 +347,11 @@ export function AnalystChat() {
                 }),
               };
             } else if (ev.event === "answer_start" || ev.event === "text_delta") {
+              if (!reasoningDone) {
+                await waitMinWindow(stageStartedAt);
+                await waitMinWindow(toolStartedAt);
+                toolStartedAt = 0;
+              }
               reasoningDone = true;
               setLiveStage(null);
               if (ev.event === "text_delta") {
