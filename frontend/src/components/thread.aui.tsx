@@ -99,11 +99,8 @@ const messageGroupBy = (
   part: Parameters<typeof baseGroupBy>[0],
   context?: Parameters<typeof baseGroupBy>[1],
 ) => {
-  // Render SQL tool-call status and visual charts inline in exact execution order.
-  if (
-    part.type === "tool-call" &&
-    (part.toolName === "visual_response" || part.toolName === "sql_query")
-  ) {
+  // Keep charts inline with the answer.
+  if (part.type === "tool-call" && part.toolName === "visual_response") {
     return [] as const;
   }
   return baseGroupBy(part, context);
