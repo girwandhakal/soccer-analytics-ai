@@ -20,7 +20,7 @@ import {
   CollapsibleTrigger,
 } from "./collapsible-root";
 
-export const ANIMATION_DURATION = 200;
+export const ANIMATION_DURATION = 240;
 
 const ReasoningPreviewContext = createContext(false);
 
@@ -192,20 +192,24 @@ function ReasoningTrigger({
       )}
       {...props}
     >
-      <BrainIcon
-        data-slot="reasoning-trigger-icon"
-        className={cn(
-          "aui-reasoning-trigger-icon size-4 shrink-0 transition-colors",
-          active && "text-primary",
+      <span aria-hidden="true" className="flex size-4 shrink-0 items-center justify-center">
+        {active ? (
+          <span className="thinking-activity" data-slot="reasoning-trigger-icon">
+            <i />
+            <i />
+            <i />
+          </span>
+        ) : (
+          <BrainIcon className="size-4" />
         )}
-      />
+      </span>
       <span
         data-slot="reasoning-trigger-label"
         className="aui-reasoning-trigger-label-wrapper min-w-0 flex-1 leading-5 tabular-nums"
       >
         <span
           key={typeof label === "string" ? label : undefined}
-          className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200"
+          className="thinking-stage-label"
         >
           {label}
         </span>
@@ -237,12 +241,8 @@ function ReasoningContent({
       data-slot="reasoning-content"
       className={cn(
         "aui-reasoning-content text-muted-foreground relative overflow-hidden text-sm outline-none",
-        "group/collapsible-content ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:animate-none",
-        "data-closed:animate-collapsible-up",
-        "data-open:animate-collapsible-down",
-        "data-closed:fill-mode-forwards",
+        "thinking-disclosure",
         "data-closed:pointer-events-none",
-        "[--tw-duration:var(--animation-duration)]",
         className,
       )}
       {...props}
@@ -313,13 +313,6 @@ function ReasoningText({
       data-slot="reasoning-text"
       className={cn(
         "aui-reasoning-text relative max-h-64 overflow-y-auto ps-6 py-2 leading-relaxed",
-        "motion-reduce:animate-none",
-        "group-data-open/collapsible-content:animate-in",
-        "group-data-closed/collapsible-content:animate-out",
-        "group-data-open/collapsible-content:fade-in-0",
-        "group-data-closed/collapsible-content:fade-out-0",
-        "group-data-open/collapsible-content:animation-duration-(--animation-duration)",
-        "group-data-closed/collapsible-content:animation-duration-(--animation-duration)",
         className,
       )}
       {...props}
