@@ -114,7 +114,15 @@ function buildStreamUpdate(
 
   return {
     content: parts,
-    metadata: { custom: { activeStage: complete ? null : stageLabel } },
+    metadata: {
+      custom: {
+        activeStage: complete ? null : stageLabel,
+        thinkingStages: Array.from(stages.values(), ({ label, phase }) => ({
+          label: previousStageLabels[label] ?? label,
+          phase,
+        })),
+      },
+    },
   };
 }
 

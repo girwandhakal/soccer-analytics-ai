@@ -332,7 +332,9 @@ const AssistantMessage: FC = () => {
                       duration={reasoningDuration(part.timing)}
                     />
                     <ReasoningContent>
-                      <ReasoningText>{children}</ReasoningText>
+                      <ReasoningText>
+                        <ThinkingStages>{children}</ThinkingStages>
+                      </ReasoningText>
                     </ReasoningContent>
                   </ReasoningRoot>
                 );
@@ -368,6 +370,32 @@ const AssistantMessage: FC = () => {
     </MessagePrimitive.Root>
   );
 };
+
+function ThinkingStages({ children }: PropsWithChildren) {
+  const stages = useAuiState((s) => s.message.metadata.custom.thinkingStages) as
+    | { label: string; phase: "start" | "done" }[]
+    | undefined;
+  if (!stages) return children;
+
+  return (
+    <ol className="space-y-2">
+      {stages.map(({ label, phase }, index) => (
+        // A turn appends stages in order, and the final response uses different stage IDs.
+        <li key={`${index}-${label}`} className="thinking-stage-row flex items-center gap-2">
+          <span
+            key={phase}
+            aria-hidden="true"
+            className="thinking-stage-mark grid size-4 shrink-0 place-items-center text-primary"
+          >
+            {phase === "done" ? <CheckIcon className="size-3" /> : "•"}
+          </span>
+          <span>{label}</span>
+          <span className="sr-only">{phase === "done" ? "Complete" : "In progress"}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 const AssistantActionBar: FC = () => (
   <ActionBarPrimitive.Root
