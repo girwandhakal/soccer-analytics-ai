@@ -295,14 +295,14 @@ const AssistantMessage: FC = () => {
   const thinkingLabel = useAuiState((s) => {
     const { status, metadata, parts } = s.message;
     const activeStage = metadata.custom.activeStage;
-    // The answer itself signals progress once the writing phase begins.
     if (
       status?.type !== "running" ||
-      activeStage === "Writing answer" ||
       parts.some((part) => part.type === "text" && part.text.trim() !== "")
     ) {
       return null;
     }
+    // Keep the dots in place between the writing event and the first text.
+    if (activeStage === "Writing answer") return "";
     return typeof activeStage === "string" ? activeStage : "Thinking";
   });
 
@@ -311,10 +311,10 @@ const AssistantMessage: FC = () => {
       data-role="assistant"
       className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200"
     >
-      <div className="leading-relaxed text-foreground wrap-break-word">
-        {thinkingLabel && (
+      <div className="min-h-6 leading-relaxed text-foreground wrap-break-word">
+        {thinkingLabel !== null && (
           <div
-            className="mb-2 flex items-center gap-2 font-sans text-sm text-muted-foreground"
+            className="flex min-h-6 items-center gap-2 font-sans text-sm text-muted-foreground"
             role="status"
           >
             <span className="thinking-activity" aria-hidden="true">
@@ -322,9 +322,13 @@ const AssistantMessage: FC = () => {
               <i />
               <i />
             </span>
-            <span key={thinkingLabel} className="thinking-stage-label">
-              {thinkingLabel}
-            </span>
+            {thinkingLabel ? (
+              <span key={thinkingLabel} className="thinking-stage-label">
+                {thinkingLabel}
+              </span>
+            ) : (
+              <span className="sr-only">Thinking</span>
+            )}
           </div>
         )}
         <MessagePrimitive.GroupedParts groupBy={messageGroupBy} indicator="never">
@@ -341,7 +345,11 @@ const AssistantMessage: FC = () => {
               case "group-reasoning":
                 return ReasoningGroup ? <ReasoningGroup group={part}>{children}</ReasoningGroup> : null;
               case "text":
-                return <MarkdownText />;
+                return (
+                  <div className="motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
+                    <MarkdownText />
+                  </div>
+                );
               case "reasoning":
                 return <Reasoning {...part} />;
               case "tool-call":
