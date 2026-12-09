@@ -6,7 +6,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-lora), Georgia, serif;
+  --font-sans: system-ui, sans-serif;
   --font-mono: var(--font-mono), ui-monospace, monospace;
   --font-heading: var(--font-lora), Georgia, serif;
   --color-ring: var(--ring);
@@ -48,9 +48,9 @@
 }
 
 :root {
-  --background: #fffcf2;
+  --background: #f8f4e8;
   --foreground: #252422;
-  --card: #f8f4e8;
+  --card: #fffcf2;
   --card-foreground: #252422;
   --popover: #fffcf2;
   --popover-foreground: #252422;
@@ -74,13 +74,20 @@
     @apply border-border outline-ring/50;
   }
   html {
-    font-family: var(--font-lora), Georgia, serif;
-    background-color: #fffcf2;
-    color: #252422;
+    font-family: var(--font-sans);
+    background-color: var(--background);
+    color: var(--foreground);
   }
   body {
     @apply bg-background text-foreground;
     font-feature-settings: "kern" 1, "liga" 1;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  header :focus-visible {
+    outline-color: var(--primary-foreground);
   }
   .tabular-nums {
     font-variant-numeric: tabular-nums;
@@ -88,6 +95,133 @@
   .shimmer {
     --shimmer-color: #29339b;
     --shimmer-speed: 140;
+  }
+}
+
+@layer components {
+  .chat-start {
+    @apply grid max-w-6xl content-center gap-4 px-4 py-6 sm:px-8;
+  }
+
+  .chat-pitch {
+    @apply relative grid min-h-24 place-items-center overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground/40;
+    background-image: repeating-linear-gradient(
+      90deg, transparent 0 12.5%, rgb(255 252 242 / 4%) 12.5% 25%
+    );
+  }
+
+  .chat-pitch-lines {
+    @apply relative h-full max-h-56 w-full max-w-96 overflow-hidden border border-current;
+  }
+
+  .chat-pitch-lines span {
+    @apply absolute inset-y-0 left-1/2 border-l border-current;
+  }
+
+  .chat-pitch-lines span::after {
+    @apply absolute top-1/2 size-10 -translate-1/2 rounded-full border border-current content-[''] lg:size-20;
+  }
+
+  .chat-pitch-lines::before,
+  .chat-pitch-lines::after {
+    @apply absolute top-1/4 h-1/2 w-[16%] border border-current content-[''];
+  }
+
+  .chat-pitch-lines::before {
+    @apply left-0 border-l-0;
+  }
+
+  .chat-pitch-lines::after {
+    @apply right-0 border-r-0;
+  }
+
+  .explorer-page {
+    @apply mx-auto max-w-7xl px-4 py-8 sm:px-8 lg:py-12;
+  }
+
+  .explorer-heading {
+    @apply mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5;
+  }
+
+  .page-title {
+    @apply font-heading text-4xl font-medium tracking-tight text-primary sm:text-5xl;
+  }
+
+  .explorer-grid {
+    @apply grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8;
+  }
+
+  .explorer-filters {
+    @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 lg:grid-cols-1;
+  }
+
+  .explorer-control {
+    @apply h-10 w-full min-w-0 rounded-md border border-input bg-popover px-2.5 text-sm;
+  }
+
+  .explorer-table {
+    @apply overflow-x-auto rounded-lg border border-border bg-popover;
+  }
+
+  .explorer-table thead tr {
+    @apply bg-secondary text-primary;
+  }
+
+  .explorer-table tbody tr:hover,
+  .explorer-table tbody tr:focus-within {
+    @apply bg-accent;
+  }
+
+  .detail-heading {
+    @apply mt-3 mb-6 rounded-xl bg-accent p-5 sm:p-7;
+  }
+
+  .stat-strip {
+    @apply mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 xl:grid-cols-6;
+  }
+
+  .fixture {
+    @apply rounded-lg border border-border bg-popover p-4 hover:border-primary;
+  }
+
+  .fixture-heading {
+    @apply bg-primary text-primary-foreground;
+  }
+
+  .fixture-heading .page-title {
+    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center text-center text-2xl text-primary-foreground wrap-break-word sm:text-4xl;
+  }
+
+  @media (width >= 64rem) {
+    .chat-start {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto auto;
+      align-content: center;
+      column-gap: 3rem;
+    }
+
+    .chat-pitch {
+      grid-row: 1 / 3;
+      min-height: 23rem;
+    }
+
+    .chat-start-heading {
+      align-self: end;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .fixture {
+      transition: border-color 160ms ease, translate 160ms ease;
+    }
+
+    .fixture:is(:hover, :focus-visible) {
+      translate: 0 -2px;
+    }
+
+    .explorer-table tbody tr {
+      transition: background-color 160ms ease;
+    }
   }
 }
 

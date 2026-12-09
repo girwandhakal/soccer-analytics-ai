@@ -28,9 +28,9 @@ export default function RootLayout({
       lang="en"
       className={`${lora.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-background text-foreground flex flex-col">
+      <body className="flex min-h-full flex-col bg-background text-foreground">
         <SiteNav />
-        <main className="flex-1">{children}</main>
+        <main className="min-w-0 flex-1">{children}</main>
       </body>
     </html>
   );

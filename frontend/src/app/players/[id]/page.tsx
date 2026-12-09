@@ -18,7 +18,7 @@ export default function PlayerDetailPage() {
 
   if (error) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+      <div className="explorer-page">
         <Link href="/players" className="text-sm text-primary hover:underline">
           ← Players
         </Link>
@@ -29,7 +29,7 @@ export default function PlayerDetailPage() {
 
   if (!data) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-8 text-sm text-muted-foreground sm:px-6">
+      <div className="explorer-page text-sm text-muted-foreground">
         Loading...
       </div>
     );
@@ -47,13 +47,13 @@ export default function PlayerDetailPage() {
     : [];
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6">
+    <div className="explorer-page">
       <Link href="/players" className="text-xs text-muted-foreground hover:text-primary">
         ← Players
       </Link>
 
-      <div className="mt-3 mb-6 border-b border-border pb-4">
-        <h1 className="text-2xl font-semibold tracking-tight">{data.player.player_name}</h1>
+      <div className="detail-heading">
+        <h1 className="page-title">{data.player.player_name}</h1>
         {season && (
           <p className="mt-1 text-sm text-muted-foreground">
             <Link href={`/teams/${season.team_id}`} className="hover:text-primary hover:underline">
@@ -67,7 +67,7 @@ export default function PlayerDetailPage() {
 
       {season && (
         <>
-          <div className="mb-8 grid grid-cols-2 gap-3 sm:grid-cols-6">
+          <div className="stat-strip">
             {[
               { label: "Goals", value: season.goals },
               { label: "Assists", value: season.assists },
@@ -82,9 +82,9 @@ export default function PlayerDetailPage() {
                     : "—",
               },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-md border border-border bg-card/50 p-3">
+              <div key={stat.label} className="bg-popover p-4">
                 <div className="text-xs text-muted-foreground">{stat.label}</div>
-                <div className="mt-1 text-xl font-semibold tabular-nums">{stat.value}</div>
+                <div className="mt-1.5 text-2xl font-semibold text-primary tabular-nums">{stat.value}</div>
               </div>
             ))}
           </div>
@@ -97,7 +97,7 @@ export default function PlayerDetailPage() {
               {percentiles.map((item) => {
                 const pct = item.value !== null ? Math.round(item.value * 100) : null;
                 return (
-                  <div key={item.label} className="grid grid-cols-[12rem_1fr_3rem] items-center gap-3 text-sm">
+                  <div key={item.label} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_2rem] sm:grid-cols-[12rem_1fr_3rem] items-center gap-3 text-sm">
                     <span className="text-muted-foreground">{item.label}</span>
                     <div className="h-2 w-full rounded-sm bg-muted">
                       <div
@@ -118,10 +118,10 @@ export default function PlayerDetailPage() {
 
       <section>
         <h2 className="mb-3 text-sm font-medium text-muted-foreground">Matches</h2>
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="explorer-table">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-b border-border bg-card text-left text-xs font-medium text-muted-foreground">
+              <tr className="border-b border-border text-left text-xs font-medium">
                 <th className="px-3 py-2">Date</th>
                 <th className="px-3 py-2">Stage</th>
                 <th className="px-3 py-2">Fixture</th>
@@ -136,7 +136,7 @@ export default function PlayerDetailPage() {
             </thead>
             <tbody>
               {data.matches.map((m) => (
-                <tr key={m.match_id} className="border-b border-border/60 last:border-b-0 hover:bg-card/60">
+                <tr key={m.match_id} className="border-b border-border/60 last:border-b-0">
                   <td className="px-3 py-2 tabular-nums text-muted-foreground whitespace-nowrap">
                     {m.match_date}
                   </td>

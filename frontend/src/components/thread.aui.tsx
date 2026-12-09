@@ -32,6 +32,7 @@ import {
 } from "@assistant-ui/react";
 import {
   ArrowDownIcon,
+  ArrowUpRightIcon,
   ArrowUpIcon,
   CheckIcon,
   CopyIcon,
@@ -136,7 +137,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
   return (
     <ThreadPrimitive.Root
-      className="aui-root aui-thread-root bg-background flex h-full flex-col"
+      className="aui-root aui-thread-root flex h-full flex-col bg-background font-heading"
       style={{
         ["--thread-max-width" as string]: "48rem",
       }}
@@ -147,11 +148,14 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
       >
         <div
           className={cn(
-            "mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col px-4 pt-6",
-            isEmpty && "justify-center",
+            "mx-auto w-full flex-1",
+            isEmpty ? "chat-start" : "flex max-w-(--thread-max-width) flex-col px-4 pt-6",
           )}
         >
           <AuiIf condition={isNewChatView}>
+            <div className="chat-pitch" aria-hidden="true">
+              <div className="chat-pitch-lines"><span /></div>
+            </div>
             <Welcome />
           </AuiIf>
 
@@ -163,8 +167,8 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
           <ThreadPrimitive.ViewportFooter
             className={cn(
-              "bg-background flex flex-col gap-3 overflow-visible pb-6",
-              !isEmpty && "sticky bottom-0 mt-auto pt-2",
+              "flex flex-col gap-3 overflow-visible",
+              !isEmpty && "sticky bottom-0 mt-auto bg-background pt-2 pb-6",
             )}
           >
             <ThreadScrollToBottom />
@@ -200,15 +204,15 @@ const ThreadScrollToBottom: FC = () => (
 );
 
 const ThreadWelcome: FC = () => (
-  <div className="mb-5">
-    <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+  <div className="chat-start-heading">
+    <h1 className="text-4xl font-medium tracking-tight text-primary sm:text-5xl xl:text-6xl">
       Ask the Analyst
     </h1>
   </div>
 );
 
 const ThreadSuggestions: FC = () => (
-  <div className="flex flex-col divide-y divide-border/70 border-t border-border/70">
+  <div className="flex flex-col divide-y divide-border/70">
     <ThreadPrimitive.Suggestions>
       {() => <ThreadSuggestionItem />}
     </ThreadPrimitive.Suggestions>
@@ -221,11 +225,12 @@ const ThreadSuggestionItem: FC = () => (
     render={
       <button
         type="button"
-        className="w-full py-2.5 text-left text-sm text-muted-foreground transition-colors hover:text-primary"
+        className="group flex min-h-11 w-full items-center justify-between gap-3 rounded-sm px-2 py-2 text-left font-sans text-sm text-foreground hover:bg-accent hover:text-primary motion-safe:transition-colors"
       />
     }
   >
     <SuggestionPrimitive.Title />
+    <ArrowUpRightIcon aria-hidden="true" className="size-4 shrink-0 text-primary motion-safe:transition-transform group-hover:motion-safe:-translate-y-0.5 group-hover:motion-safe:translate-x-0.5" />
   </SuggestionPrimitive.Trigger>
 );
 
@@ -233,10 +238,10 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
   const { ComposerExtra } = useContext(ThreadComponentsContext);
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
-      <div className="flex w-full flex-col gap-2 rounded-md border border-border bg-card/60 p-2.5 focus-within:border-primary">
+      <div className="flex w-full flex-col gap-2 rounded-xl border border-input bg-popover p-2.5 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 motion-safe:transition-shadow">
         <ComposerPrimitive.Input
-          placeholder="Ask about players, teams, or matches..."
-          className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 text-base leading-6 text-foreground placeholder:text-muted-foreground/70 outline-none"
+          placeholder="Ask about the World Cup…"
+          className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 font-sans text-base leading-6 text-foreground placeholder:text-muted-foreground/70 outline-none"
           rows={1}
           autoFocus={autoFocus}
           enterKeyHint="send"
@@ -252,7 +257,7 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
                     type="button"
                     variant="default"
                     size="icon"
-                    className="size-8 rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
+                    className="size-9 rounded-lg bg-primary text-primary-foreground motion-safe:active:scale-95 hover:bg-primary/90"
                     aria-label="Send message"
                     title="Send"
                   />
@@ -268,7 +273,7 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
                     type="button"
                     variant="default"
                     size="icon"
-                    className="size-8 rounded-md bg-primary text-primary-foreground"
+                    className="size-9 rounded-lg bg-primary text-primary-foreground motion-safe:active:scale-95"
                     aria-label="Stop"
                   />
                 }
@@ -421,7 +426,7 @@ const UserMessage: FC = () => (
     className="grid grid-cols-[minmax(48px,1fr)_auto] justify-items-end"
     data-role="user"
   >
-    <div className="col-start-2 max-w-xl rounded-md border border-border bg-card px-4 py-2 text-sm text-foreground wrap-break-word">
+    <div className="col-start-2 max-w-xl rounded-xl rounded-tr-sm bg-primary px-4 py-2 font-sans text-sm text-primary-foreground wrap-break-word">
       <MessagePrimitive.Parts />
     </div>
   </MessagePrimitive.Root>

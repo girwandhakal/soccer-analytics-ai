@@ -2,29 +2,31 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { CircleDot, LayoutList, MessageSquare, Shirt, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/", label: "Chat" },
-  { href: "/players", label: "Players" },
-  { href: "/teams", label: "Teams" },
-  { href: "/matches", label: "Matches" },
+  { href: "/", label: "Chat", icon: MessageSquare },
+  { href: "/players", label: "Players", icon: Users },
+  { href: "/teams", label: "Teams", icon: Shirt },
+  { href: "/matches", label: "Matches", icon: LayoutList },
 ];
 
 export function SiteNav() {
   const pathname = usePathname();
 
   return (
-    <header className="h-14 border-b border-border bg-background">
-      <div className="mx-auto flex h-full max-w-6xl items-center justify-between px-4 sm:px-6">
+    <header className="h-14 bg-primary text-primary-foreground">
+      <div className="mx-auto flex h-full max-w-7xl items-center justify-between gap-2 px-2 sm:px-8">
         <Link
           href="/"
-          className="text-base font-semibold tracking-tight text-foreground"
+          className="flex shrink-0 items-center gap-2 px-1 text-xs font-semibold leading-tight sm:text-sm"
         >
-          World Cup 2022
+          <CircleDot aria-hidden="true" className="hidden size-5 sm:block" />
+          <span>World Cup <span className="block sm:inline">2022</span></span>
         </Link>
 
-        <nav className="flex items-center gap-6" aria-label="Primary">
+        <nav className="flex min-w-0 items-center gap-0.5 sm:gap-1" aria-label="Primary">
           {NAV_ITEMS.map((item) => {
             const active =
               item.href === "/"
@@ -34,13 +36,15 @@ export function SiteNav() {
               <Link
                 key={item.href}
                 href={item.href}
+                aria-current={active ? "page" : undefined}
                 className={cn(
-                  "border-b-2 py-4 text-sm transition-colors",
+                  "flex min-h-10 items-center gap-2 rounded-md px-1.5 text-xs motion-safe:transition-colors sm:px-3 sm:text-sm",
                   active
-                    ? "border-primary font-medium text-primary"
-                    : "border-transparent text-muted-foreground hover:text-foreground",
+                    ? "bg-primary-foreground font-semibold text-primary"
+                    : "hover:bg-primary-foreground/15",
                 )}
               >
+                <item.icon aria-hidden="true" className="hidden size-3.5 md:block" />
                 {item.label}
               </Link>
             );

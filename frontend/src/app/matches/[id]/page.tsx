@@ -44,7 +44,7 @@ export default function MatchDetailPage() {
 
   if (error) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+      <div className="explorer-page">
         <Link href="/matches" className="text-sm text-primary hover:underline">
           ← Matches
         </Link>
@@ -55,7 +55,7 @@ export default function MatchDetailPage() {
 
   if (!data) {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8 text-sm text-muted-foreground sm:px-6">
+      <div className="explorer-page text-sm text-muted-foreground">
         Loading...
       </div>
     );
@@ -105,24 +105,24 @@ export default function MatchDetailPage() {
       : [];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="explorer-page">
       <Link href="/matches" className="text-xs text-muted-foreground hover:text-primary">
         ← Matches
       </Link>
 
-      <div className="mt-3 mb-8 border-b border-border pb-5">
-        <div className="mb-1 text-xs text-muted-foreground">
+      <div className="detail-heading fixture-heading">
+        <div className="mb-2 text-xs text-primary-foreground/85">
           {m.stage_name} · {m.match_date}
           {m.stadium_name ? ` · ${m.stadium_name}` : ""}
         </div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          <Link href={`/teams/${m.home_team_id}`} className="hover:text-primary">
+        <h1 className="page-title">
+          <Link href={`/teams/${m.home_team_id}`} className="hover:underline">
             {m.home_team_name}
           </Link>{" "}
-          <span className="mx-2 text-primary tabular-nums">
+          <span className="mx-2 inline-block rounded-md bg-primary-foreground px-2 whitespace-nowrap text-primary tabular-nums">
             {m.home_score} – {m.away_score}
           </span>{" "}
-          <Link href={`/teams/${m.away_team_id}`} className="hover:text-primary">
+          <Link href={`/teams/${m.away_team_id}`} className="hover:underline">
             {m.away_team_name}
           </Link>
         </h1>
@@ -131,10 +131,10 @@ export default function MatchDetailPage() {
       {statRows.length > 0 && (
         <section className="mb-8">
           <h2 className="mb-3 text-sm font-medium text-muted-foreground">Team Stats</h2>
-          <div className="rounded-md border border-border">
+          <div className="explorer-table">
             <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="border-b border-border bg-card text-xs font-medium text-muted-foreground">
+                <tr className="border-b border-border text-xs font-medium">
                   <th className="px-4 py-2 text-right">{m.home_team_name}</th>
                   <th className="px-4 py-2 text-center">Metric</th>
                   <th className="px-4 py-2 text-left">{m.away_team_name}</th>
@@ -165,10 +165,10 @@ export default function MatchDetailPage() {
             <h2 className="mb-3 text-sm font-medium text-muted-foreground">
               {side.title} Lineup
             </h2>
-            <div className="overflow-x-auto rounded-md border border-border">
+            <div className="explorer-table">
               <table className="w-full border-collapse text-sm">
                 <thead>
-                  <tr className="border-b border-border bg-card text-left text-xs font-medium text-muted-foreground">
+                  <tr className="border-b border-border text-left text-xs font-medium">
                     <th className="px-3 py-2">#</th>
                     <th className="px-3 py-2">Player</th>
                     <th className="px-3 py-2">Role</th>
@@ -207,10 +207,10 @@ export default function MatchDetailPage() {
         <h2 className="mb-3 text-sm font-medium text-muted-foreground">
           Shots ({data.shots.length})
         </h2>
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="explorer-table">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-b border-border bg-card text-left text-xs font-medium text-muted-foreground">
+              <tr className="border-b border-border text-left text-xs font-medium">
                 <th className="px-3 py-2">Min</th>
                 <th className="px-3 py-2">Team</th>
                 <th className="px-3 py-2">Player</th>
@@ -266,10 +266,10 @@ export default function MatchDetailPage() {
           </select>
         </div>
 
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="explorer-table">
           <table className="w-full border-collapse text-sm">
             <thead>
-              <tr className="border-b border-border bg-card text-left text-xs font-medium text-muted-foreground">
+              <tr className="border-b border-border text-left text-xs font-medium">
                 <th className="px-3 py-2">Time</th>
                 <th className="px-3 py-2">Type</th>
                 <th className="px-3 py-2">Team</th>
