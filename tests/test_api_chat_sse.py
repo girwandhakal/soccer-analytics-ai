@@ -97,7 +97,7 @@ class TestApiChatSSE(unittest.TestCase):
             sqls=[
                 SQLCandidate(
                     sql=(
-                        "SELECT player_name, goals, xg, assists "
+                        "SELECT player_name, goals "
                         "FROM analytics.player_stats "
                         "WHERE player_id IN (5503, 3009) ORDER BY goals DESC"
                     ),
@@ -114,7 +114,7 @@ class TestApiChatSSE(unittest.TestCase):
         self.created_conversations.append(conv_id)
 
         client_turn_id = str(uuid4())
-        msg = "Compare Messi and Mbappe's goals"
+        msg = "Create a pie chart comparing Messi and Mbappe's goals"
         sse_res = client.post(
             f"/api/v1/conversations/{conv_id}/turns",
             json={"client_turn_id": client_turn_id, "message": msg},
@@ -137,7 +137,7 @@ class TestApiChatSSE(unittest.TestCase):
         self.assertFalse(final_payload["replayed"])
         self.assertEqual(len(final_payload["datasets"]), 1)
         self.assertEqual(len(final_payload["charts"]), 1)
-        self.assertEqual(final_payload["charts"][0]["type"], "bar_chart")
+        self.assertEqual(final_payload["charts"][0]["type"], "pie_chart")
 
         # Duplicate client_turn_id with identical message replays stored response without invoking LLM again.
         replay_res = client.post(

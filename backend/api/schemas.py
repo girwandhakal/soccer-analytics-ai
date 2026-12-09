@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 
-ChartType = Literal["table", "bar_chart", "radar_chart", "scatter_plot", "timeline"]
+ChartType = Literal["table", "bar_chart", "pie_chart", "radar_chart", "scatter_plot", "timeline"]
 ColumnType = Literal["string", "number", "integer", "boolean", "date"]
 TurnStatus = Literal["answered", "partial", "clarification", "unanswerable", "error"]
 

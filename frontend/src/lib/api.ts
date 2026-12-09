@@ -1,6 +1,7 @@
 export type ChartType =
   | "table"
   | "bar_chart"
+  | "pie_chart"
   | "radar_chart"
   | "scatter_plot"
   | "timeline";

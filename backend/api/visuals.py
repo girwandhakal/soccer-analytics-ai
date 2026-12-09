@@ -1,6 +1,7 @@
 """Closed visual response validation and deterministic dataset/chart builder."""
 
 from datetime import date, datetime
+from math import isfinite
 import re
 from typing import Any
 
@@ -101,6 +102,9 @@ def validate_charts_against_datasets(
 
         if chart.type == "table":
             _check_keys(chart.series_keys, "series_keys")
+        elif chart.type == "pie_chart":
+            _require_key(chart.category_key, "category_key")
+            _require_key(chart.y_key, "y_key")
         elif chart.type in {"bar_chart", "timeline"}:
             _require_key(chart.x_key, "x_key")
             if chart.y_key:
@@ -132,6 +136,7 @@ def build_visual_payload(
     truncated: bool = False,
     competition_id: int = 43,
     season_id: int = 106,
+    prefer_pie: bool = False,
 ) -> tuple[list[DatasetSpec], list[ChartSpec]]:
     """Build a typed DatasetSpec and validated ChartSpec(s) from SQL query rows."""
     if not columns or not rows:
@@ -181,6 +186,29 @@ def build_visual_payload(
     )
 
     charts: list[ChartSpec] = []
+    if prefer_pie and preferred_label and numeric_cols and not truncated:
+        value_key = numeric_cols[0]
+        values = [row.get(value_key) for row in rows]
+        labels = [row.get(preferred_label) for row in rows]
+        # Slices must be mutually exclusive categories with a nonzero, nonnegative total.
+        if (
+            all(isinstance(label, str) and label.strip() for label in labels)
+            and len(set(labels)) == len(labels)
+            and all(type(value) in (int, float) and isfinite(value) and value >= 0 for value in values)
+            and any(value > 0 for value in values)
+        ):
+            charts.append(
+                ChartSpec(
+                    id="chart_001",
+                    type="pie_chart",
+                    title=title,
+                    data_source=dataset.id,
+                    category_key=preferred_label,
+                    y_key=value_key,
+                )
+            )
+            return [dataset], validate_charts_against_datasets(charts, [dataset])
+
     if len(rows) >= 2 and date_cols and numeric_cols:
         charts.append(
             ChartSpec(

@@ -1,6 +1,7 @@
 """LangGraph workflow for the Phase 2 conversational SQL analyst."""
 
 import json
+import re
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -22,6 +23,8 @@ from data.ingestion.db import resolve_dsn, resolve_env
 
 
 MAX_REPAIR_ATTEMPTS = 2
+
+PIE_CHART_REQUEST = re.compile(r"\bpie[\s-]+chart\b", re.IGNORECASE)
 DEFAULT_MODEL = "gpt-6-luna"
 
 
@@ -388,6 +391,11 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
     )
     sql_llm = llm.with_structured_output(SQLCandidate)
     schema_context = build_schema_context()
+    pie_rule = (
+        "- For the pie chart, return one row per mutually exclusive category with a text label and one "
+        "nonnegative numeric value. Prefer raw counts and exclude subtotal and total rows.\n"
+        if PIE_CHART_REQUEST.search(state["user_message"]) else ""
+    )
     repair_note = ""
     if state.get("sql_error"):
         repair_note = (
@@ -403,6 +411,12 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
         "- Use exact resolved player_id / team_id values when provided in Resolved Entities.\n"
         "- Apply effective_filters.stage: if 'knockout', filter stage_name <> 'Group Stage' (using player_match_stats, team_match_stats, v_shots, or v_passes); if 'group', filter stage_name = 'Group Stage'.\n"
         "- Include explicit ORDER BY for rankings and LIMIT <= 100.\n"
+        "- For goals by half or period, count analytics.v_shots where is_goal, plus Own Goal For "
+        "events (type_id = 25) from analytics.v_match_timeline. Scope timeline rows through edition match IDs "
+        "from analytics.team_match_stats with DISTINCT or EXISTS. Never count Own Goal Against separately. "
+        "Use period 1 for first half, 2 for second half, and 3–4 for extra time. Exclude period 5 unless "
+        "the user explicitly asks about shootouts.\n"
+        f"{pie_rule}"
         "- Do NOT query core.*, raw.*, or ai.*.\n\n"
         f"{schema_context}\n"
         f"Recent conversation:\n{_format_history(state.get('history', []))}\n\n"
@@ -531,6 +545,7 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         title=state["user_message"][:80],
         generated_sql=state.get("generated_sql"),
         truncated=bool(state.get("query_truncated")),
+        prefer_pie=bool(PIE_CHART_REQUEST.search(state["user_message"])),
     )
     serialized_datasets = [ds.model_dump() for ds in datasets]
     serialized_charts = [ch.model_dump() for ch in charts]
