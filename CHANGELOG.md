@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-08 23:12 (-06:00) — Interactive pie charts and chat progress (#14)
+
+- Added interactive pie charts for part-to-whole questions, with percentage labels and a table view. For goals by match period, the analyst counts own goals once and treats extra time and shootouts separately.
+- Streamed task names into each reply's Thinking panel and animated the individual stages. Reserved space for message actions so earlier replies stay copyable without shifting the chat.
+- Used validated SQL result rows for the chart and suppressed duplicate Mermaid source in chart replies.
+
 ## 2026-12-08 20:40 (-06:00) — Phase 3: Website & Visual Responses (`FastAPI` REST/SSE + `Next.js` / `assistant-ui`) (#11)
 
 ### What changed
