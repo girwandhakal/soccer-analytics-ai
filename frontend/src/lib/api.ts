@@ -313,6 +313,39 @@ export interface MatchEventRow {
   position_name: string | null;
 }
 
+export interface DashboardWidget {
+  widget_id: string;
+  dashboard_id: string;
+  position: number;
+  col_span: 1 | 2;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  secondary_dataset?: DatasetSpec | null;
+  created_at: string;
+}
+
+export interface DashboardSummary {
+  dashboard_id: string;
+  title: string;
+  is_current: boolean;
+  widget_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DashboardDetail {
+  dashboard_id: string;
+  title: string;
+  is_current: boolean;
+  created_at: string;
+  updated_at: string;
+  widgets: DashboardWidget[];
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -331,6 +364,9 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     }
     throw new Error(detail);
   }
+  if (res.status === 204) {
+    return undefined as T;
+  }
   return (await res.json()) as T;
 }
 
@@ -338,6 +374,77 @@ export async function createConversation(): Promise<{ conversation_id: string }>
   return apiFetch<{ conversation_id: string }>("/api/v1/conversations", {
     method: "POST",
     body: JSON.stringify({ competition_id: 43, season_id: 106 }),
+  });
+}
+
+export async function listDashboards(): Promise<DashboardSummary[]> {
+  return apiFetch<DashboardSummary[]>("/api/v1/dashboards");
+}
+
+export async function createDashboard(title = "Untitled Dashboard"): Promise<DashboardDetail> {
+  return apiFetch<DashboardDetail>("/api/v1/dashboards", {
+    method: "POST",
+    body: JSON.stringify({ title }),
+  });
+}
+
+export async function getCurrentDashboard(): Promise<DashboardDetail> {
+  return apiFetch<DashboardDetail>("/api/v1/dashboards/current");
+}
+
+export async function getDashboard(dashboardId: string): Promise<DashboardDetail> {
+  return apiFetch<DashboardDetail>(`/api/v1/dashboards/${dashboardId}`);
+}
+
+export async function updateDashboardTitle(
+  dashboardId: string,
+  title: string,
+): Promise<DashboardSummary> {
+  return apiFetch<DashboardSummary>(`/api/v1/dashboards/${dashboardId}`, {
+    method: "PATCH",
+    body: JSON.stringify({ title }),
+  });
+}
+
+export async function deleteDashboard(dashboardId: string): Promise<void> {
+  await apiFetch<void>(`/api/v1/dashboards/${dashboardId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function addDashboardWidget(
+  dashboardId: string,
+  payload: {
+    chart: ChartSpec;
+    dataset: DatasetSpec;
+    secondary_dataset?: DatasetSpec | null;
+    col_span?: 1 | 2;
+  },
+): Promise<DashboardWidget> {
+  return apiFetch<DashboardWidget>(`/api/v1/dashboards/${dashboardId}/widgets`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateDashboardLayout(
+  dashboardId: string,
+  items: { widget_id: string; x: number; y: number; w: number; h: number }[],
+): Promise<DashboardDetail> {
+  return apiFetch<DashboardDetail>(`/api/v1/dashboards/${dashboardId}/layout`, {
+    method: "PUT",
+    body: JSON.stringify({ items }),
+  });
+}
+
+export async function updateDashboardWidget(
+  dashboardId: string,
+  widgetId: string,
+  patch: { title?: string; position?: number; col_span?: 1 | 2 },
+): Promise<DashboardDetail> {
+  return apiFetch<DashboardDetail>(`/api/v1/dashboards/${dashboardId}/widgets/${widgetId}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
   });
 }
 

@@ -17,14 +17,12 @@ The proposed relation names, endpoint paths, and response fields are starting co
 
 ## 1. Scope and user experience
 
-The platform is a local-first soccer analytics website for the 64 matches and 32 national teams of the 2022 FIFA World Cup. It combines natural-language analysis with interactive explorers backed by the same data and metric definitions. The tournament is a completed historical dataset and ingestion is an explicit batch operation. The data, database, and application stack run locally on one computer, using the OpenAI API (`gpt-6-luna`, eligible for complimentary daily tokens under data sharing) for LLM inference.
+The platform is a local-first soccer analytics website for the 64 matches and 32 national teams of the 2022 FIFA World Cup. It pairs a natural-language AI analyst with user-curated custom dashboards backed by the same data and metric definitions. The tournament is a completed historical dataset and ingestion is an explicit batch operation. The data, database, and application stack run locally on one computer, using the OpenAI API (`gpt-6-luna`, eligible for complimentary daily tokens under data sharing) for LLM inference.
 
 | Area | Capabilities |
 | --- | --- |
-| AI Analyst | Ask questions in natural language, compare players or teams, request visualizations, and refine previous questions. Answers reference computed results from StatsBomb data. |
-| Player Explorer | Browse totals, per-90 rates, match splits, rankings, positional percentiles, head-to-head comparisons, and playing-style neighbors. |
-| Team Explorer | Inspect tournament and match performance, xG and goals, opponent splits, and passing patterns. |
-| Match Explorer | Browse match metadata, lineups, event timelines, shot maps, passing networks, and performance over time. |
+| AI Analyst (`Chat`) | Ask questions in natural language, compare players or teams, request statistical or tactical pitch visualizations, and refine previous questions. Answers reference computed results from StatsBomb data, and any generated visual can be pinned to a dashboard. |
+| Custom Dashboards (`Dashboard`) | Create and switch between current and previous dashboards in a chat-style collapsible sidebar, set dashboard titles, and relocate or resize pinned visualizations. |
 
 Start with one tournament edition. Keep competition and season identity in data keys and API filters so future editions, leagues, and seasons can follow the same ingestion and query paths.
 
@@ -85,7 +83,7 @@ Display StatsBomb attribution on relevant outputs and apply the supplied terms a
 | `raw` | `matches` retains one source match record per match ID and ingestion revision. `events`, `lineups`, and `three_sixty` each retain the corresponding source file payload per match ID and ingestion revision. |
 | `core` | `competition_editions` has one row per source competition and season. `players`, `teams`, and `matches` retain provider identity. `match_teams` has two rows per match. `lineups` identifies roster entries by match, team, and player. `player_intervals` stores periods of on-pitch participation. `events` has one row per source event UUID. `shots` and `passes` extend their corresponding event rows. `event_360` stores available frames by event ID. |
 | `analytics` | `player_match_stats` has one row per match, team, and appearing player. `team_match_stats` has one row per match and team. `player_stats` has one row per edition, team, and player. `team_stats` has one row per edition and team. Curated shot, pass, and timeline views expose event-grain data where needed. |
-| `ai` | `player_vectors` holds versioned playing-style vectors. `conversations` and `conversation_turns` hold chat history and final responses. |
+| `ai` | `player_vectors` holds versioned playing-style vectors. `conversations` and `conversation_turns` hold chat history and final responses. `dashboards` and `dashboard_widgets` store user-curated dashboards and pinned `ChartSpec`/`DatasetSpec` snapshots. |
 
 `core.matches` belongs to a competition edition. `core.match_teams` supplies the match-to-team relationship and home/away roles. Lineups and player intervals link players to a match team. Events link to a match and its team where present, with optional actor and recipient IDs as applicable. Use provider-scoped keys for identity, with names and aliases available for search and display. Index the foreign keys and common edition, team, player, and match filters. Grant generated SQL access only to explicitly approved `analytics` relations.
 
@@ -175,8 +173,8 @@ The following routes and message fields are proposed interfaces for the initial 
 | Interface | Contract |
 | --- | --- |
 | `GET /api/v1/editions` | Available editions, dataset revisions, and feature coverage. |
-| `GET /api/v1/players`, `GET /api/v1/teams`, `GET /api/v1/matches` | Paginated explorer collections with edition scope and deterministic ordering. Detail routes append the entity ID. |
-| `GET /api/v1/matches/{match_id}/events` | Ordered, paginated events with optional period, team, and event-type filters. |
+| `GET/POST /api/v1/dashboards`, `GET/PATCH /api/v1/dashboards/{id}` | List current and previous dashboards, create a new dashboard, fetch dashboard widgets, and update dashboard titles. |
+| `POST /api/v1/dashboards/{id}/widgets`, `PATCH /api/v1/dashboards/{id}/widgets/{widget_id}` | Pin a `ChartSpec`/`DatasetSpec` snapshot from Chat onto a chosen dashboard, and relocate or resize widgets. |
 | `POST /api/v1/conversations` | Create a conversation scoped to the local session and selected edition. |
 | `GET /api/v1/conversations/{id}` | Return persisted turns and complete assistant responses. |
 | `POST /api/v1/conversations/{id}/turns` | Accept `client_turn_id`, `message`, and optional context. Return an SSE stream read by the frontend through a streaming fetch request. |
@@ -261,9 +259,10 @@ The ingestion job accepts a configured source directory and can read the existin
 | --- | --- |
 | 1. Data foundation | Import the pinned edition, publish tested `core` and `analytics` relations, and independently reconcile representative player and team statistics. The first import can use Python and Pandas. |
 | 2. Conversational SQL analyst | Run LangGraph with the OpenAI API (`gpt-6-luna`), full approved schema context, bounded SQL repair, validated read-only execution, and persisted conversational filters. Pass reference SQL and rejection cases. |
-| 3. Website and visual responses | Deliver chat and player, team, and match explorers. Verify the REST and SSE paths with validated tables and charts. |
+| 3. Website and visual responses | Deliver chat and visual responses. Verify the REST and SSE paths with validated tables and charts. |
 | 4. Specialized tools | Deliver shot maps, passing networks, comparisons, percentiles, and playing-style similarity. Verify representative outputs against match events and cohort fixtures. |
-| 5. Model serving and observability | Add versioned text and xG model services, the inference gateway, cache, and metrics. Verify resource usage and behavior during service failures. |
-| 6. Evaluation and optimization | Run the full benchmark, compare accuracy and resource use across configurations, and use the results to select local defaults. Add fixtures alongside earlier phases as the relevant contracts are built. |
+| 5. Custom dashboards | Deliver `/dashboard` with a collapsible sidebar for current and previous dashboards, `"Add to Dashboard"` target-dashboard picking from Chat, widget relocating/resizing, and remove standalone explorer views so all exploration flows through the AI agent. |
+| 6. Model serving and observability | Add versioned text and xG model services, the inference gateway, cache, and metrics. Verify resource usage and behavior during service failures. |
+| 7. Evaluation and optimization | Run the full benchmark, compare accuracy and resource use across configurations, and use the results to select local defaults. Add fixtures alongside earlier phases as the relevant contracts are built. |
 
 The initial deployment boundary is Docker Compose on a single machine with batch ingestion. Revisit Kubernetes, Spark, Kafka, and Airflow only if later requirements introduce measured scaling, live-streaming, or orchestration needs. Adding a competition edition should primarily require a source adapter or configuration entry, coverage validation, and refreshed analytics and player vectors.

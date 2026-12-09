@@ -367,20 +367,33 @@ export function PitchChart({
   dataset,
   secondaryDataset,
   expanded = false,
+  fillContainer = false,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
   expanded?: boolean;
+  fillContainer?: boolean;
 }) {
   const [tooltip, setTooltip] = useState<TooltipState>(null);
   const pitchMode =
     chart.pitch_mode ?? (chart.type === "shot_map" ? "attacking_half" : "full");
 
   return (
-    <div className="relative">
-      <div className={expanded ? "mx-auto max-w-4xl" : "mx-auto max-w-2xl"}>
-        <SoccerPitch mode={pitchMode}>
+    <div className={fillContainer && !expanded ? "relative flex h-full flex-col justify-between" : "relative"}>
+      <div
+        className={
+          expanded
+            ? "mx-auto max-w-4xl"
+            : fillContainer
+              ? "flex min-h-0 flex-1 items-center justify-center"
+              : "mx-auto max-w-2xl"
+        }
+      >
+        <SoccerPitch
+          mode={pitchMode}
+          className={fillContainer && !expanded ? "max-h-full w-auto max-w-full" : ""}
+        >
           {chart.type === "shot_map" && (
             <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip} />
           )}

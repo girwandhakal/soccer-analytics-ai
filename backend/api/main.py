@@ -1,31 +1,38 @@
-"""FastAPI application exposing Phase 3 REST explorers and SSE analyst chat."""
+"""FastAPI application exposing health, editions, dashboards, and SSE analyst chat."""
 
 from contextlib import asynccontextmanager
 import json
 import os
 import time
-from typing import Any, Iterator, Literal
+from typing import Any, Iterator
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 import psycopg
 from psycopg.rows import dict_row
 
 from backend.agents.graph import build_analyst_graph
-from backend.api import explorers
+from backend.api import dashboards, explorers
 from backend.api.schemas import (
+    AddDashboardWidgetRequest,
     ChartSpec,
     ConversationDetailResponse,
     CreateConversationRequest,
     CreateConversationResponse,
+    CreateDashboardRequest,
+    DashboardDetailResponse,
+    DashboardSummaryResponse,
+    DashboardWidgetResponse,
     DatasetSpec,
-    PaginatedResponse,
     ReasoningStep,
     TurnRequest,
     TurnResponsePayload,
     TurnUsage,
+    UpdateDashboardLayoutRequest,
+    UpdateDashboardRequest,
+    UpdateDashboardWidgetRequest,
 )
 from data.ingestion.db import resolve_dsn, resolve_env
 
@@ -234,140 +241,67 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
         items = explorers.list_editions(dsn=app.state.dsn)
         return {"items": items, "total": len(items)}
 
-    @app.get("/api/v1/players", response_model=PaginatedResponse)
-    def get_players(
-        competition_id: int = Query(43, ge=1),
-        season_id: int = Query(106, ge=1),
-        team_id: int | None = Query(None, ge=1),
-        role_bucket: Literal["GK", "DF", "MF", "FW"] | None = Query(None),
-        min_minutes: float = Query(0.0, ge=0.0),
-        q: str | None = Query(None, max_length=120),
-        sort: str = Query("goals"),
-        order: Literal["asc", "desc"] = Query("desc"),
-        limit: int = Query(25, ge=1, le=100),
-        offset: int = Query(0, ge=0),
-    ) -> PaginatedResponse:
-        if sort not in explorers.PLAYER_SORT_COLUMNS:
-            raise HTTPException(status_code=422, detail=f"Invalid sort field: {sort}")
-        data = explorers.list_players(
-            competition_id=competition_id,
-            season_id=season_id,
-            team_id=team_id,
-            role_bucket=role_bucket,
-            min_minutes=min_minutes,
-            q=q,
-            sort=sort,
-            order=order,
-            limit=limit,
-            offset=offset,
-            dsn=app.state.dsn,
-        )
-        return PaginatedResponse(**data)
+    @app.get("/api/v1/dashboards", response_model=list[DashboardSummaryResponse])
+    def get_dashboards() -> list[DashboardSummaryResponse]:
+        return dashboards.list_dashboards(dsn=app.state.dsn)
 
-    @app.get("/api/v1/players/{player_id}")
-    def get_player(
-        player_id: int,
-        competition_id: int = Query(43, ge=1),
-        season_id: int = Query(106, ge=1),
-    ) -> dict[str, Any]:
-        detail = explorers.get_player_detail(
-            player_id,
-            competition_id=competition_id,
-            season_id=season_id,
-            dsn=app.state.dsn,
-        )
+    @app.post("/api/v1/dashboards", status_code=201, response_model=DashboardDetailResponse)
+    def post_dashboard(body: CreateDashboardRequest | None = None) -> DashboardDetailResponse:
+        req = body or CreateDashboardRequest()
+        return dashboards.create_dashboard(req.title, dsn=app.state.dsn)
+
+    @app.get("/api/v1/dashboards/current", response_model=DashboardDetailResponse)
+    def get_current_dashboard() -> DashboardDetailResponse:
+        return dashboards.get_current_dashboard(dsn=app.state.dsn)
+
+    @app.get("/api/v1/dashboards/{dashboard_id}", response_model=DashboardDetailResponse)
+    def get_dashboard(dashboard_id: UUID) -> DashboardDetailResponse:
+        detail = dashboards.get_dashboard(str(dashboard_id), dsn=app.state.dsn)
         if detail is None:
-            raise HTTPException(status_code=404, detail="Player not found")
+            raise HTTPException(status_code=404, detail="Dashboard not found")
         return detail
 
-    @app.get("/api/v1/teams", response_model=PaginatedResponse)
-    def get_teams(
-        competition_id: int = Query(43, ge=1),
-        season_id: int = Query(106, ge=1),
-        q: str | None = Query(None, max_length=120),
-        sort: str = Query("goals_for"),
-        order: Literal["asc", "desc"] = Query("desc"),
-        limit: int = Query(32, ge=1, le=100),
-        offset: int = Query(0, ge=0),
-    ) -> PaginatedResponse:
-        if sort not in explorers.TEAM_SORT_COLUMNS:
-            raise HTTPException(status_code=422, detail=f"Invalid sort field: {sort}")
-        data = explorers.list_teams(
-            competition_id=competition_id,
-            season_id=season_id,
-            q=q,
-            sort=sort,
-            order=order,
-            limit=limit,
-            offset=offset,
-            dsn=app.state.dsn,
-        )
-        return PaginatedResponse(**data)
+    @app.patch("/api/v1/dashboards/{dashboard_id}", response_model=DashboardSummaryResponse)
+    def patch_dashboard(dashboard_id: UUID, body: UpdateDashboardRequest) -> DashboardSummaryResponse:
+        updated = dashboards.update_dashboard_title(str(dashboard_id), body.title, dsn=app.state.dsn)
+        if updated is None:
+            raise HTTPException(status_code=404, detail="Dashboard not found")
+        return updated
 
-    @app.get("/api/v1/teams/{team_id}")
-    def get_team(
-        team_id: int,
-        competition_id: int = Query(43, ge=1),
-        season_id: int = Query(106, ge=1),
-    ) -> dict[str, Any]:
-        detail = explorers.get_team_detail(
-            team_id,
-            competition_id=competition_id,
-            season_id=season_id,
-            dsn=app.state.dsn,
-        )
+    @app.delete("/api/v1/dashboards/{dashboard_id}", status_code=204)
+    def remove_dashboard(dashboard_id: UUID) -> Response:
+        deleted = dashboards.delete_dashboard(str(dashboard_id), dsn=app.state.dsn)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Dashboard not found")
+        return Response(status_code=204)
+
+    @app.post("/api/v1/dashboards/{dashboard_id}/widgets", status_code=201, response_model=DashboardWidgetResponse)
+    def post_dashboard_widget(dashboard_id: UUID, body: AddDashboardWidgetRequest) -> DashboardWidgetResponse:
+        widget = dashboards.add_widget(str(dashboard_id), body, dsn=app.state.dsn)
+        if widget is None:
+            raise HTTPException(status_code=404, detail="Dashboard not found")
+        return widget
+
+    @app.patch("/api/v1/dashboards/{dashboard_id}/widgets/{widget_id}", response_model=DashboardDetailResponse)
+    def patch_dashboard_widget(
+        dashboard_id: UUID,
+        widget_id: UUID,
+        body: UpdateDashboardWidgetRequest,
+    ) -> DashboardDetailResponse:
+        detail = dashboards.update_widget(str(dashboard_id), str(widget_id), body, dsn=app.state.dsn)
         if detail is None:
-            raise HTTPException(status_code=404, detail="Team not found")
+            raise HTTPException(status_code=404, detail="Dashboard or widget not found")
         return detail
 
-    @app.get("/api/v1/matches", response_model=PaginatedResponse)
-    def get_matches(
-        competition_id: int = Query(43, ge=1),
-        season_id: int = Query(106, ge=1),
-        stage_name: str | None = Query(None, max_length=80),
-        team_id: int | None = Query(None, ge=1),
-        limit: int = Query(64, ge=1, le=100),
-        offset: int = Query(0, ge=0),
-    ) -> PaginatedResponse:
-        data = explorers.list_matches(
-            competition_id=competition_id,
-            season_id=season_id,
-            stage_name=stage_name,
-            team_id=team_id,
-            limit=limit,
-            offset=offset,
-            dsn=app.state.dsn,
-        )
-        return PaginatedResponse(**data)
-
-    @app.get("/api/v1/matches/{match_id}")
-    def get_match(match_id: int) -> dict[str, Any]:
-        detail = explorers.get_match_detail(match_id, dsn=app.state.dsn)
+    @app.put("/api/v1/dashboards/{dashboard_id}/layout", response_model=DashboardDetailResponse)
+    def put_dashboard_layout(
+        dashboard_id: UUID,
+        body: UpdateDashboardLayoutRequest,
+    ) -> DashboardDetailResponse:
+        detail = dashboards.update_dashboard_layout(str(dashboard_id), body, dsn=app.state.dsn)
         if detail is None:
-            raise HTTPException(status_code=404, detail="Match not found")
+            raise HTTPException(status_code=404, detail="Dashboard not found")
         return detail
-
-    @app.get("/api/v1/matches/{match_id}/events", response_model=PaginatedResponse)
-    def get_match_events(
-        match_id: int,
-        period: int | None = Query(None, ge=1, le=5),
-        team_id: int | None = Query(None, ge=1),
-        type_name: str | None = Query(None, max_length=80),
-        limit: int = Query(100, ge=1, le=200),
-        offset: int = Query(0, ge=0),
-    ) -> PaginatedResponse:
-        data = explorers.list_match_events(
-            match_id,
-            period=period,
-            team_id=team_id,
-            type_name=type_name,
-            limit=limit,
-            offset=offset,
-            dsn=app.state.dsn,
-        )
-        if data is None:
-            raise HTTPException(status_code=404, detail="Match not found")
-        return PaginatedResponse(**data)
 
     @app.post("/api/v1/conversations", status_code=201, response_model=CreateConversationResponse)
     def create_conversation(body: CreateConversationRequest | None = None) -> CreateConversationResponse:

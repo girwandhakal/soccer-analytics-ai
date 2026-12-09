@@ -2,14 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CircleDot, LayoutList, MessageSquare, Shirt, Users } from "lucide-react";
+import { CircleDot, LayoutDashboard, MessageSquare } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Chat", icon: MessageSquare },
-  { href: "/players", label: "Players", icon: Users },
-  { href: "/teams", label: "Teams", icon: Shirt },
-  { href: "/matches", label: "Matches", icon: LayoutList },
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
 ];
 
 export function SiteNav() {

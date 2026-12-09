@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-09 13:44 -06:00 — Custom dashboards and chat-only navigation (Closes #18)
+
+- Users can pin charts from Chat to a current, previous, or new dashboard and return to rename dashboards or rearrange and resize widgets.
+- Chat and Dashboard replace the standalone player, team, and match explorers, making Chat the entry point for soccer analysis.
+- PostgreSQL stores chart definitions, dataset snapshots, and widget coordinates so dashboards reload without rerunning analyst queries. Apply migration 007 before starting the updated API.
+
 ## 2026-12-09 10:08 (-06:00) — Frontend Modernization, Spatial Pitch Visuals & Chart UX (#16, Closes #15)
 
 ### What changed
