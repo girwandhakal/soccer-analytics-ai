@@ -1,0 +1,103 @@
+"use client";
+
+import type { ReactNode } from "react";
+
+export type PitchMode = "full" | "attacking_half";
+
+const PITCH_LENGTH = 120;
+const PITCH_WIDTH = 80;
+
+/**
+ * StatsBomb 120x80 SVG pitch canvas in modern studio sage/slate tones.
+ * Coordinates use StatsBomb convention: x in [0, 120] (left-to-right), y in [0, 80].
+ */
+export function SoccerPitch({
+  mode = "full",
+  children,
+  className = "",
+}: {
+  mode?: PitchMode;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const isHalf = mode === "attacking_half";
+  const viewBox = isHalf ? "58 -3 65 86" : "-3 -3 126 86";
+  const lineColor = "rgba(15, 23, 42, 0.24)";
+
+  return (
+    <svg
+      viewBox={viewBox}
+      className={`w-full h-auto select-none overflow-hidden rounded-lg ${className}`}
+      role="img"
+      aria-label={isHalf ? "Attacking half soccer pitch" : "Full soccer pitch"}
+    >
+      {/* Subtle alternating turf bands in cool sage-mist */}
+      <rect
+        x={0}
+        y={0}
+        width={PITCH_LENGTH}
+        height={PITCH_WIDTH}
+        rx={1}
+        fill="#eef5f2"
+      />
+      {Array.from({ length: 12 }).map((_, idx) =>
+        idx % 2 === 0 ? (
+          <rect
+            key={idx}
+            x={idx * 10}
+            y={0}
+            width={10}
+            height={PITCH_WIDTH}
+            fill="#e4efe9"
+            opacity={0.7}
+          />
+        ) : null,
+      )}
+
+      {/* Pitch markings */}
+      <g stroke={lineColor} strokeWidth={0.45} fill="none">
+        {/* Outer touchline & goal lines */}
+        <rect x={0} y={0} width={PITCH_LENGTH} height={PITCH_WIDTH} />
+
+        {/* Halfway line & center circle */}
+        <line x1={60} y1={0} x2={60} y2={PITCH_WIDTH} />
+        <circle cx={60} cy={40} r={9.15} />
+        <circle cx={60} cy={40} r={0.45} fill={lineColor} />
+
+        {/* Left penalty & 6-yard boxes */}
+        <rect x={0} y={18} width={18} height={44} />
+        <rect x={0} y={30} width={6} height={20} />
+        <circle cx={12} cy={40} r={0.45} fill={lineColor} />
+        <path d="M 18 32.68 A 9.15 9.15 0 0 1 18 47.32" />
+
+        {/* Right penalty & 6-yard boxes (attacking goal) */}
+        <rect x={102} y={18} width={18} height={44} />
+        <rect x={114} y={30} width={6} height={20} />
+        <circle cx={108} cy={40} r={0.45} fill={lineColor} />
+        <path d="M 102 32.68 A 9.15 9.15 0 0 0 102 47.32" />
+
+        {/* Goal mouths */}
+        <rect x={-1.8} y={36} width={1.8} height={8} strokeWidth={0.55} />
+        <rect x={120} y={36} width={1.8} height={8} strokeWidth={0.55} />
+      </g>
+
+      {/* Attacking direction cue */}
+      <g opacity={0.45}>
+        <line
+          x1={isHalf ? 64 : 46}
+          y1={82.2}
+          x2={isHalf ? 78 : 74}
+          y2={82.2}
+          stroke="#0f172a"
+          strokeWidth={0.35}
+        />
+        <polygon
+          points={isHalf ? "78,81.4 80,82.2 78,83" : "74,81.4 76,82.2 74,83"}
+          fill="#0f172a"
+        />
+      </g>
+
+      {children}
+    </svg>
+  );
+}

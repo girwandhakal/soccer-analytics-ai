@@ -82,8 +82,8 @@ export default function PlayerDetailPage() {
                     : "—",
               },
             ].map((stat) => (
-              <div key={stat.label} className="bg-popover p-4">
-                <div className="text-xs text-muted-foreground">{stat.label}</div>
+              <div key={stat.label} className="bg-card p-4">
+                <div className="text-xs font-medium text-muted-foreground">{stat.label}</div>
                 <div className="mt-1.5 text-2xl font-semibold text-primary tabular-nums">{stat.value}</div>
               </div>
             ))}
@@ -93,15 +93,15 @@ export default function PlayerDetailPage() {
             <h2 className="mb-3 text-sm font-medium text-muted-foreground">
               Positional Percentiles ({season.role_bucket ?? "All"})
             </h2>
-            <div className="space-y-2.5 rounded-md border border-border p-4">
+            <div className="space-y-3 rounded-xl border border-border bg-card p-5 shadow-xs">
               {percentiles.map((item) => {
                 const pct = item.value !== null ? Math.round(item.value * 100) : null;
                 return (
                   <div key={item.label} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)_2rem] sm:grid-cols-[12rem_1fr_3rem] items-center gap-3 text-sm">
                     <span className="text-muted-foreground">{item.label}</span>
-                    <div className="h-2 w-full rounded-sm bg-muted">
+                    <div className="h-2 w-full rounded-full bg-secondary">
                       <div
-                        className="h-2 rounded-sm bg-primary"
+                        className="h-2 rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-500 motion-safe:ease-out"
                         style={{ width: `${pct ?? 0}%` }}
                       />
                     </div>

@@ -100,12 +100,21 @@ def validate_charts_against_datasets(
                         f"Chart '{chart.id}' field '{field_name}' contains unknown key {k!r}."
                     )
 
+        def _optional_key(
+            key: str | None, field_name: str, target_keys: set[str] | None = None
+        ) -> None:
+            keys_set = target_keys if target_keys is not None else col_keys
+            if key and key not in keys_set:
+                raise ChartValidationError(
+                    f"Chart '{chart.id}' field '{field_name}'={key!r} is missing from dataset '{ds.id}'."
+                )
+
         if chart.type == "table":
             _check_keys(chart.series_keys, "series_keys")
         elif chart.type == "pie_chart":
             _require_key(chart.category_key, "category_key")
             _require_key(chart.y_key, "y_key")
-        elif chart.type in {"bar_chart", "timeline"}:
+        elif chart.type in {"bar_chart", "timeline", "line_chart", "xg_timeline"}:
             _require_key(chart.x_key, "x_key")
             if chart.y_key:
                 _require_key(chart.y_key, "y_key")
@@ -114,17 +123,93 @@ def validate_charts_against_datasets(
                     f"Chart '{chart.id}' ({chart.type}) requires 'y_key' or 'series_keys'."
                 )
             _check_keys(chart.series_keys, "series_keys")
-        elif chart.type == "scatter_plot":
+            _optional_key(chart.category_key, "category_key")
+        elif chart.type in {"scatter_plot", "quadrant_scatter"}:
             _require_key(chart.x_key, "x_key")
             _require_key(chart.y_key, "y_key")
-            if chart.label_key:
-                _require_key(chart.label_key, "label_key")
-        elif chart.type == "radar_chart":
+            _optional_key(chart.label_key, "label_key")
+            _optional_key(chart.size_key, "size_key")
+            _optional_key(chart.color_key, "color_key")
+        elif chart.type in {"radar_chart", "pizza_chart"}:
             _require_key(chart.category_key, "category_key")
             _check_keys(chart.value_keys, "value_keys", require_non_empty=True)
+        elif chart.type == "heatmap_matrix":
+            _require_key(chart.x_key, "x_key")
+            _require_key(chart.y_key, "y_key")
+            _require_key(chart.color_key or chart.weight_key, "color_key")
+        elif chart.type == "shot_map":
+            _require_key(chart.x_key, "x_key")
+            _require_key(chart.y_key, "y_key")
+            for opt_field, opt_val in (
+                ("x2_key", chart.x2_key),
+                ("y2_key", chart.y2_key),
+                ("size_key", chart.size_key),
+                ("color_key", chart.color_key),
+                ("label_key", chart.label_key),
+                ("category_key", chart.category_key),
+            ):
+                _optional_key(opt_val, opt_field)
+        elif chart.type == "pass_network":
+            _require_key(chart.x_key, "x_key")
+            _require_key(chart.y_key, "y_key")
+            _require_key(chart.node_id_key, "node_id_key")
+            _optional_key(chart.size_key, "size_key")
+            _optional_key(chart.label_key, "label_key")
+            edge_ds = dataset_map.get(chart.secondary_data_source) if chart.secondary_data_source else ds
+            if chart.secondary_data_source and edge_ds is None:
+                raise ChartValidationError(
+                    f"Chart '{chart.id}' references unknown secondary dataset '{chart.secondary_data_source}'."
+                )
+            assert edge_ds is not None
+            edge_keys = {col.key for col in edge_ds.columns}
+            for req_field, req_val in (
+                ("source_key", chart.source_key),
+                ("target_key", chart.target_key),
+                ("weight_key", chart.weight_key),
+            ):
+                if not req_val or req_val not in edge_keys:
+                    raise ChartValidationError(
+                        f"Chart '{chart.id}' field '{req_field}'={req_val!r} is missing from dataset '{edge_ds.id}'."
+                    )
+        elif chart.type in {"pitch_heatmap", "pass_sonar"}:
+            _require_key(chart.x_key, "x_key")
+            _require_key(chart.y_key, "y_key")
+            _optional_key(chart.weight_key, "weight_key")
+            _optional_key(chart.color_key, "color_key")
+            _optional_key(chart.category_key, "category_key")
+            _optional_key(chart.label_key, "label_key")
 
         validated.append(chart)
     return validated
+
+
+def summarize_dataset_for_planner(dataset: DatasetSpec) -> dict[str, Any]:
+    """Summarize a DatasetSpec (schema, bounds, 3 sample rows) for the LLM visual planner."""
+    col_summaries: list[dict[str, Any]] = []
+    for col in dataset.columns:
+        vals = [r.get(col.key) for r in dataset.rows if r.get(col.key) is not None]
+        entry: dict[str, Any] = {
+            "key": col.key,
+            "label": col.label,
+            "type": col.type,
+            "unit": col.unit,
+            "distinct_count": len({str(v) for v in vals}),
+        }
+        if col.type in {"number", "integer"} and vals:
+            numeric_vals = [float(v) for v in vals if isinstance(v, (int, float)) and not isinstance(v, bool)]
+            if numeric_vals:
+                entry["min"] = round(min(numeric_vals), 3)
+                entry["max"] = round(max(numeric_vals), 3)
+        col_summaries.append(entry)
+
+    return {
+        "id": dataset.id,
+        "title": dataset.title,
+        "row_count": len(dataset.rows),
+        "coordinate_system": dataset.provenance.coordinate_system,
+        "columns": col_summaries,
+        "sample_rows": dataset.rows[:3],
+    }
 
 
 def build_visual_payload(

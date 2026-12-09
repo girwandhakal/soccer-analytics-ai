@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartSkeleton } from "@/components/charts/chart-card";
 import { MarkdownText } from "@/components/markdown-text";
 import { Reasoning } from "@/components/reasoning.aui";
 import { ToolFallback } from "@/components/tool-fallback.aui";
@@ -126,7 +127,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
   return (
     <ThreadPrimitive.Root
-      className="aui-root aui-thread-root flex h-full flex-col bg-background font-heading"
+      className="aui-root aui-thread-root flex h-full flex-col bg-background font-sans"
       style={{
         ["--thread-max-width" as string]: "48rem",
       }}
@@ -184,7 +185,7 @@ const ThreadScrollToBottom: FC = () => (
       <TooltipIconButton
         tooltip="Scroll to bottom"
         variant="outline"
-        className="absolute -top-11 z-10 self-center rounded-md border bg-background p-2 disabled:invisible"
+        className="absolute -top-11 z-10 self-center rounded-full border bg-card p-2 shadow-sm disabled:invisible motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
       />
     }
   >
@@ -194,14 +195,17 @@ const ThreadScrollToBottom: FC = () => (
 
 const ThreadWelcome: FC = () => (
   <div className="chat-start-heading">
-    <h1 className="text-4xl font-medium tracking-tight text-primary sm:text-5xl xl:text-6xl">
-      Ask the Analyst
+    <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl xl:text-5xl">
+      Ask the Data Analyst
     </h1>
+    <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+      Query 2022 World Cup match events, expected goals, passing networks, and player metrics.
+    </p>
   </div>
 );
 
 const ThreadSuggestions: FC = () => (
-  <div className="flex flex-col divide-y divide-border/70">
+  <div className="flex flex-col gap-2">
     <ThreadPrimitive.Suggestions>
       {() => <ThreadSuggestionItem />}
     </ThreadPrimitive.Suggestions>
@@ -214,12 +218,12 @@ const ThreadSuggestionItem: FC = () => (
     render={
       <button
         type="button"
-        className="group flex min-h-11 w-full items-center justify-between gap-3 rounded-sm px-2 py-2 text-left font-sans text-sm text-foreground hover:bg-accent hover:text-primary motion-safe:transition-colors"
+        className="chat-suggestion-in group flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-card/85 px-3.5 py-2.5 text-left font-sans text-sm text-foreground shadow-2xs hover:border-primary/40 hover:bg-card motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.99]"
       />
     }
   >
     <SuggestionPrimitive.Title />
-    <ArrowUpRightIcon aria-hidden="true" className="size-4 shrink-0 text-primary motion-safe:transition-transform group-hover:motion-safe:-translate-y-0.5 group-hover:motion-safe:translate-x-0.5" />
+    <ArrowUpRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-hover:text-primary motion-safe:transition-transform group-hover:motion-safe:-translate-y-0.5 group-hover:motion-safe:translate-x-0.5" />
   </SuggestionPrimitive.Trigger>
 );
 
@@ -227,10 +231,10 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
   const { ComposerExtra } = useContext(ThreadComponentsContext);
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
-      <div className="flex w-full flex-col gap-2 rounded-xl border border-input bg-popover p-2.5 shadow-sm focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15 motion-safe:transition-shadow">
+      <div className="flex w-full flex-col gap-2 rounded-2xl border border-border/80 bg-secondary/45 p-2.5 motion-safe:transition-[background-color,box-shadow] motion-safe:duration-200 focus-within:bg-card focus-within:shadow-[0_10px_28px_-6px_rgba(15,23,42,0.10),0_2px_8px_-2px_rgba(15,23,42,0.05)]">
         <ComposerPrimitive.Input
           placeholder="Ask about the World Cup…"
-          className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 font-sans text-base leading-6 text-foreground placeholder:text-muted-foreground/70 outline-none"
+          className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 font-sans text-base leading-6 text-foreground placeholder:text-muted-foreground/65 focus:placeholder:text-muted-foreground/45 outline-none focus-visible:outline-none"
           rows={1}
           autoFocus={autoFocus}
           enterKeyHint="send"
@@ -246,7 +250,7 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
                     type="button"
                     variant="default"
                     size="icon"
-                    className="size-9 rounded-lg bg-primary text-primary-foreground motion-safe:active:scale-95 hover:bg-primary/90"
+                    className="size-9 rounded-xl bg-primary text-primary-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-[1.04] motion-safe:active:scale-95 hover:bg-primary/90"
                     aria-label="Send message"
                     title="Send"
                   />
@@ -262,7 +266,7 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
                     type="button"
                     variant="default"
                     size="icon"
-                    className="size-9 rounded-lg bg-primary text-primary-foreground motion-safe:active:scale-95"
+                    className="size-9 rounded-xl bg-primary text-primary-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-[1.04] motion-safe:active:scale-95"
                     aria-label="Stop"
                   />
                 }
@@ -306,10 +310,24 @@ const AssistantMessage: FC = () => {
     return typeof activeStage === "string" ? activeStage : "Thinking";
   });
 
+  const isPreparingVisual = useAuiState((s) => {
+    const { status, metadata, parts } = s.message;
+    if (status?.type !== "running") return false;
+    const hasVisual = parts.some(
+      (p) => p.type === "tool-call" && p.toolName === "visual_response",
+    );
+    if (hasVisual) return false;
+    const activeStage = metadata.custom.activeStage;
+    return (
+      typeof activeStage === "string" &&
+      /visual|chart|spatial|shot|pass|heatmap/i.test(activeStage)
+    );
+  });
+
   return (
     <MessagePrimitive.Root
       data-role="assistant"
-      className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200"
+      className="chat-message-in relative"
     >
       <div className="min-h-6 leading-relaxed text-foreground wrap-break-word">
         {thinkingLabel !== null && (
@@ -359,6 +377,11 @@ const AssistantMessage: FC = () => {
             }
           }}
         </MessagePrimitive.GroupedParts>
+        {isPreparingVisual && (
+          <ChartSkeleton
+            label={thinkingLabel ? `${thinkingLabel}...` : "Preparing visualization..."}
+          />
+        )}
         <MessageError />
       </div>
 
@@ -384,18 +407,18 @@ const AssistantActionBar: FC = () => (
         <CopyIcon className="size-3.5" />
       </AuiIf>
     </ActionBarPrimitive.Copy>
-    <ActionBarPrimitive.Reload render={<TooltipIconButton tooltip="Retry" />}>
-      <RefreshCwIcon className="size-3.5" />
+    <ActionBarPrimitive.Reload render={<TooltipIconButton tooltip="Retry" className="group" />}>
+      <RefreshCwIcon className="size-3.5 motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:rotate-45" />
     </ActionBarPrimitive.Reload>
   </ActionBarPrimitive.Root>
 );
 
 const UserMessage: FC = () => (
   <MessagePrimitive.Root
-    className="grid grid-cols-[minmax(48px,1fr)_auto] justify-items-end"
+    className="chat-message-in grid grid-cols-[minmax(48px,1fr)_auto] justify-items-end"
     data-role="user"
   >
-    <div className="col-start-2 max-w-xl rounded-xl rounded-tr-sm bg-primary px-4 py-2 font-sans text-sm text-primary-foreground wrap-break-word">
+    <div className="col-start-2 max-w-xl rounded-2xl rounded-tr-xs bg-primary px-4 py-2.5 font-sans text-sm text-primary-foreground shadow-xs wrap-break-word">
       <MessagePrimitive.Parts />
     </div>
   </MessagePrimitive.Root>

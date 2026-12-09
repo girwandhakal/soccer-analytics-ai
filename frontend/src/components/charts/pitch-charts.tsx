@@ -1,0 +1,451 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import * as d3 from "d3";
+import type { ChartSpec, DatasetSpec, JsonScalar } from "@/lib/api";
+import { SoccerPitch } from "./soccer-pitch";
+
+type TooltipState = {
+  title: string;
+  lines: string[];
+  clientX?: number;
+  clientY?: number;
+} | null;
+
+function num(val: JsonScalar | undefined, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function firstInitialLast(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 1) return fullName.trim();
+  return `${parts[0][0]}. ${parts[parts.length - 1]}`;
+}
+
+function ShotMapLayer({
+  chart,
+  dataset,
+  onHover,
+}: {
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  onHover: (tip: TooltipState) => void;
+}) {
+  const xKey = chart.x_key ?? "location_x";
+  const yKey = chart.y_key ?? "location_y";
+  const x2Key = chart.x2_key ?? "end_location_x";
+  const y2Key = chart.y2_key ?? "end_location_y";
+  const sizeKey = chart.size_key ?? "statsbomb_xg";
+  const colorKey = chart.color_key ?? "outcome_name";
+  const labelKey = chart.label_key ?? "player_name";
+
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  const rScale = useMemo(
+    () => d3.scaleSqrt().domain([0, 0.85]).range([1.1, 4.2]).clamp(true),
+    [],
+  );
+
+  return (
+    <g>
+      {dataset.rows.map((row, idx) => {
+        const x = num(row[xKey]);
+        const y = num(row[yKey]);
+        const x2 = row[x2Key] != null ? num(row[x2Key]) : null;
+        const y2 = row[y2Key] != null ? num(row[y2Key]) : null;
+        const xg = num(row[sizeKey], 0.05);
+        const outcome = String(row[colorKey] ?? "Shot");
+        const isGoal = outcome === "Goal" || row.is_goal === true;
+        const player = firstInitialLast(String(row[labelKey] ?? ""));
+        const minute = row.minute != null ? `${row.minute}'` : "";
+        const label = [minute, player].filter(Boolean).join(" ");
+        const radius = rScale(xg);
+        const isHovered = hoveredIdx === idx;
+
+        return (
+          <g
+            key={idx}
+            className="pitch-draw-in cursor-pointer"
+            style={{ animationDelay: `${Math.min(idx * 12, 260)}ms` }}
+            onMouseEnter={(e) => {
+              setHoveredIdx(idx);
+              onHover({
+                title: label,
+                lines: [],
+                clientX: e.clientX,
+                clientY: e.clientY,
+              });
+            }}
+            onMouseMove={(e) => {
+              if (!isHovered) return;
+              onHover({
+                title: label,
+                lines: [],
+                clientX: e.clientX,
+                clientY: e.clientY,
+              });
+            }}
+            onMouseLeave={() => {
+              setHoveredIdx(null);
+              onHover(null);
+            }}
+          >
+            {(isGoal || isHovered) && x2 !== null && y2 !== null && (
+              <line
+                x1={x}
+                y1={y}
+                x2={x2}
+                y2={y2}
+                stroke={isGoal ? "#e11d48" : "#0f766e"}
+                strokeWidth={isHovered ? 0.55 : 0.35}
+                strokeDasharray={isGoal ? undefined : "1 0.8"}
+                opacity={isHovered ? 0.85 : 0.45}
+              />
+            )}
+            <circle
+              cx={x}
+              cy={y}
+              r={isHovered ? radius * 1.25 : radius}
+              fill={isGoal ? "#e11d48" : "#0f766e"}
+              fillOpacity={isGoal ? 0.88 : 0.42}
+              stroke={isHovered ? "#0f172a" : "#ffffff"}
+              strokeWidth={isHovered ? 0.55 : 0.35}
+            />
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function PassNetworkLayer({
+  chart,
+  dataset,
+  secondaryDataset,
+  onHover,
+}: {
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  secondaryDataset?: DatasetSpec;
+  onHover: (tip: TooltipState) => void;
+}) {
+  const xKey = chart.x_key ?? "avg_x";
+  const yKey = chart.y_key ?? "avg_y";
+  const nodeIdKey = chart.node_id_key ?? "player_id";
+  const sizeKey = chart.size_key ?? "passes_count";
+  const labelKey = chart.label_key ?? "player_name";
+  const sourceKey = chart.source_key ?? "player_id";
+  const targetKey = chart.target_key ?? "recipient_id";
+  const weightKey = chart.weight_key ?? "pass_count";
+
+  const nodeMap = useMemo(() => {
+    const map = new Map<string, Record<string, JsonScalar>>();
+    for (const r of dataset.rows) {
+      map.set(String(r[nodeIdKey]), r);
+    }
+    return map;
+  }, [dataset.rows, nodeIdKey]);
+
+  const edges = secondaryDataset?.rows ?? [];
+  const maxWeight = Math.max(1, ...edges.map((e) => num(e[weightKey], 1)));
+  const maxPasses = Math.max(1, ...dataset.rows.map((n) => num(n[sizeKey], 1)));
+
+  const edgeWidth = useMemo(
+    () => d3.scaleLinear().domain([1, maxWeight]).range([0.35, 2.2]).clamp(true),
+    [maxWeight],
+  );
+  const nodeRadius = useMemo(
+    () => d3.scaleSqrt().domain([1, maxPasses]).range([1.6, 4.0]).clamp(true),
+    [maxPasses],
+  );
+
+  return (
+    <g>
+      {edges.map((edge, idx) => {
+        const src = nodeMap.get(String(edge[sourceKey]));
+        const dst = nodeMap.get(String(edge[targetKey]));
+        if (!src || !dst) return null;
+        const x1 = num(src[xKey]);
+        const y1 = num(src[yKey]);
+        const x2 = num(dst[xKey]);
+        const y2 = num(dst[yKey]);
+        const weight = num(edge[weightKey], 1);
+        const mx = (x1 + x2) / 2;
+        const my = (y1 + y2) / 2;
+        const dx = x2 - x1;
+        const dy = y2 - y1;
+        // Slight perpendicular offset separates reciprocal A->B and B->A pass links.
+        const cx = mx - dy * 0.08;
+        const cy = my + dx * 0.08;
+
+        return (
+          <path
+            key={idx}
+            d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
+            fill="none"
+            stroke="#0f766e"
+            strokeWidth={edgeWidth(weight)}
+            strokeOpacity={0.22 + (weight / maxWeight) * 0.55}
+            className="pitch-draw-in cursor-pointer hover:stroke-opacity-100"
+            style={{ animationDelay: `${Math.min(idx * 8, 220)}ms` }}
+            onMouseEnter={() =>
+              onHover({
+                title: `${String(src[labelKey] ?? "")} → ${String(dst[labelKey] ?? "")}`,
+                lines: [`${weight} completed passes`],
+              })
+            }
+            onMouseLeave={() => onHover(null)}
+          />
+        );
+      })}
+
+      {dataset.rows.map((node, idx) => {
+        const x = num(node[xKey]);
+        const y = num(node[yKey]);
+        const passes = num(node[sizeKey], 1);
+        const name = String(node[labelKey] ?? "");
+        const r = nodeRadius(passes);
+
+        return (
+          <g
+            key={idx}
+            className="pitch-draw-in cursor-pointer"
+            style={{ animationDelay: `${120 + Math.min(idx * 18, 220)}ms` }}
+            onMouseEnter={() =>
+              onHover({
+                title: name,
+                lines: [
+                  `Completed passes: ${passes}`,
+                  node.progressive_passes != null
+                    ? `Progressive passes: ${node.progressive_passes}`
+                    : "",
+                ].filter(Boolean),
+              })
+            }
+            onMouseLeave={() => onHover(null)}
+          >
+            <circle
+              cx={x}
+              cy={y}
+              r={r}
+              fill="#ffffff"
+              stroke="#0f766e"
+              strokeWidth={0.7}
+            />
+            <text
+              x={x}
+              y={y - r - 1.1}
+              textAnchor="middle"
+              fill="#0f172a"
+              fontSize="2.55"
+              fontWeight="600"
+              style={{ paintOrder: "stroke", stroke: "#eef5f2", strokeWidth: 0.7 }}
+            >
+              {firstInitialLast(name)}
+            </text>
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+function PitchHeatmapLayer({
+  chart,
+  dataset,
+  onHover,
+}: {
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  onHover: (tip: TooltipState) => void;
+}) {
+  const xKey = chart.x_key ?? "bin_x";
+  const yKey = chart.y_key ?? "bin_y";
+  const weightKey = chart.weight_key ?? "event_count";
+
+  const maxWeight = Math.max(1, ...dataset.rows.map((r) => num(r[weightKey], 0)));
+  const colorScale = useMemo(
+    () => d3.scaleLinear<string>().domain([0, maxWeight]).range(["#eef5f2", "#0f766e"]),
+    [maxWeight],
+  );
+  const cellW = 10;
+  const cellH = 10;
+
+  return (
+    <g>
+      {dataset.rows.map((row, idx) => {
+        const cx = num(row[xKey]);
+        const cy = num(row[yKey]);
+        const count = num(row[weightKey], 0);
+        return (
+          <rect
+            key={idx}
+            x={cx - cellW / 2}
+            y={cy - cellH / 2}
+            width={cellW}
+            height={cellH}
+            fill={colorScale(count)}
+            fillOpacity={Math.min(0.85, 0.15 + (count / maxWeight) * 0.7)}
+            stroke="rgba(15,23,42,0.08)"
+            strokeWidth={0.2}
+            className="cursor-pointer"
+            onMouseEnter={() =>
+              onHover({
+                title: `Zone (${cx.toFixed(0)}, ${cy.toFixed(0)})`,
+                lines: [`${count} events`],
+              })
+            }
+            onMouseLeave={() => onHover(null)}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
+function PassSonarLayer({
+  chart,
+  dataset,
+  onHover,
+}: {
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  onHover: (tip: TooltipState) => void;
+}) {
+  const angleKey = chart.x_key ?? "angle";
+  const lenKey = chart.y_key ?? "length";
+  const weightKey = chart.weight_key ?? "count";
+
+  const maxWeight = Math.max(1, ...dataset.rows.map((r) => num(r[weightKey], 1)));
+  const rScale = useMemo(
+    () => d3.scaleLinear().domain([0, maxWeight]).range([4, 24]).clamp(true),
+    [maxWeight],
+  );
+  const arcGen = d3.arc<d3.DefaultArcObject>();
+
+  return (
+    <g transform="translate(60, 40)">
+      {dataset.rows.map((row, idx) => {
+        const angle = num(row[angleKey]);
+        const weight = num(row[weightKey], num(row[lenKey], 1));
+        const outerRadius = rScale(weight);
+        const pathData =
+          arcGen({
+            startAngle: angle - Math.PI / 12,
+            endAngle: angle + Math.PI / 12,
+            outerRadius,
+            innerRadius: 2,
+          }) ?? "";
+
+        return (
+          <path
+            key={idx}
+            d={pathData}
+            fill="#0f766e"
+            fillOpacity={0.65}
+            stroke="#ffffff"
+            strokeWidth={0.35}
+            className="pitch-draw-in cursor-pointer"
+            style={{ animationDelay: `${Math.min(idx * 16, 240)}ms` }}
+            onMouseEnter={() =>
+              onHover({
+                title: String(row[chart.label_key ?? ""] ?? "Pass direction"),
+                lines: [`Count / Weight: ${weight}`],
+              })
+            }
+            onMouseLeave={() => onHover(null)}
+          />
+        );
+      })}
+    </g>
+  );
+}
+
+export function PitchChart({
+  chart,
+  dataset,
+  secondaryDataset,
+  expanded = false,
+}: {
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  secondaryDataset?: DatasetSpec;
+  expanded?: boolean;
+}) {
+  const [tooltip, setTooltip] = useState<TooltipState>(null);
+  const pitchMode =
+    chart.pitch_mode ?? (chart.type === "shot_map" ? "attacking_half" : "full");
+
+  return (
+    <div className="relative">
+      <div className={expanded ? "mx-auto max-w-4xl" : "mx-auto max-w-2xl"}>
+        <SoccerPitch mode={pitchMode}>
+          {chart.type === "shot_map" && (
+            <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip} />
+          )}
+          {chart.type === "pass_network" && (
+            <PassNetworkLayer
+              chart={chart}
+              dataset={dataset}
+              secondaryDataset={secondaryDataset}
+              onHover={setTooltip}
+            />
+          )}
+          {chart.type === "pitch_heatmap" && (
+            <PitchHeatmapLayer chart={chart} dataset={dataset} onHover={setTooltip} />
+          )}
+          {chart.type === "pass_sonar" && (
+            <PassSonarLayer chart={chart} dataset={dataset} onHover={setTooltip} />
+          )}
+        </SoccerPitch>
+      </div>
+
+      {tooltip && tooltip.clientX != null && tooltip.clientY != null && (
+        <div
+          className="pointer-events-none fixed z-50 rounded-sm border border-border bg-background/95 px-2.5 py-1.5 text-xs text-foreground shadow-md tabular-nums"
+          style={{
+            left: tooltip.clientX + 12,
+            top: tooltip.clientY - 12,
+          }}
+        >
+          <div className="font-semibold">{tooltip.title}</div>
+          {tooltip.lines.map((line, i) => (
+            <div key={i} className="text-muted-foreground">
+              {line}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Compact legend */}
+      <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        {chart.type === "shot_map" ? (
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#e11d48]" />
+              Goal
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#0f766e]/60" />
+              Saved / Missed (sized by xG)
+            </span>
+          </div>
+        ) : (
+          <span />
+        )}
+
+        {tooltip && tooltip.clientX == null && (
+          <div className="rounded-sm border border-border bg-background px-2.5 py-1 text-foreground tabular-nums">
+            <span className="font-medium">{tooltip.title}</span>
+            {tooltip.lines.length > 0 && (
+              <span className="ml-2 text-muted-foreground">
+                {tooltip.lines.join(" · ")}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -111,7 +111,7 @@ export default function MatchDetailPage() {
       </Link>
 
       <div className="detail-heading fixture-heading">
-        <div className="mb-2 text-xs text-primary-foreground/85">
+        <div className="mb-2 text-xs text-white/75">
           {m.stage_name} · {m.match_date}
           {m.stadium_name ? ` · ${m.stadium_name}` : ""}
         </div>

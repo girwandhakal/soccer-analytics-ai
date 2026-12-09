@@ -123,7 +123,7 @@ export default function MatchesPage() {
                   </div>
                   <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-sm font-semibold">
                     <span className="wrap-break-word">{m.home_team_name}</span>
-                    <span className="rounded-md bg-primary px-2.5 py-1.5 font-semibold text-primary-foreground tabular-nums">
+                    <span className="rounded-lg bg-primary px-2.5 py-1 font-semibold text-primary-foreground tabular-nums">
                       {m.home_score} – {m.away_score}
                     </span>
                     <span className="text-right wrap-break-word">{m.away_team_name}</span>

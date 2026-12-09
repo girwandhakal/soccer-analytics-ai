@@ -6,9 +6,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: system-ui, sans-serif;
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-mono), ui-monospace, monospace;
-  --font-heading: var(--font-lora), Georgia, serif;
+  --font-heading: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -25,10 +25,10 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   @keyframes collapsible-down {
     from {
       height: 0;
@@ -48,25 +48,25 @@
 }
 
 :root {
-  --background: #f8f4e8;
-  --foreground: #252422;
-  --card: #fffcf2;
-  --card-foreground: #252422;
-  --popover: #fffcf2;
-  --popover-foreground: #252422;
-  --primary: #29339b;
-  --primary-foreground: #fffcf2;
-  --secondary: #f2ede0;
-  --secondary-foreground: #252422;
-  --muted: #f2ede0;
-  --muted-foreground: #5e5b55;
-  --accent: rgba(41, 51, 155, 0.08);
-  --accent-foreground: #29339b;
-  --destructive: #a63429;
-  --border: rgba(37, 36, 34, 0.14);
-  --input: rgba(37, 36, 34, 0.18);
-  --ring: #29339b;
-  --radius: 6px;
+  --background: #f7f9fc;
+  --foreground: #0f172a;
+  --card: #ffffff;
+  --card-foreground: #0f172a;
+  --popover: #ffffff;
+  --popover-foreground: #0f172a;
+  --primary: #0f766e;
+  --primary-foreground: #ffffff;
+  --secondary: #eef2f7;
+  --secondary-foreground: #0f172a;
+  --muted: #eef2f7;
+  --muted-foreground: #526075;
+  --accent: rgba(15, 118, 110, 0.08);
+  --accent-foreground: #0f766e;
+  --destructive: #dc2626;
+  --border: #e2e8f0;
+  --input: #cbd5e1;
+  --ring: #0f766e;
+  --radius: 10px;
 }
 
 @layer base {
@@ -87,27 +87,29 @@
     outline-offset: 2px;
   }
   header :focus-visible {
-    outline-color: var(--primary-foreground);
+    outline-color: var(--ring);
   }
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
   .shimmer {
-    --shimmer-color: #29339b;
+    --shimmer-color: #0f766e;
     --shimmer-speed: 140;
   }
 }
 
 @layer components {
   .chat-start {
-    @apply grid max-w-6xl content-center gap-4 px-4 py-6 sm:px-8;
+    @apply grid max-w-6xl content-center gap-6 px-4 py-8 sm:px-8 lg:py-12;
   }
 
   .chat-pitch {
-    @apply relative grid min-h-24 place-items-center overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground/40;
-    background-image: repeating-linear-gradient(
-      90deg, transparent 0 12.5%, rgb(255 252 242 / 4%) 12.5% 25%
-    );
+    @apply relative grid min-h-32 place-items-center overflow-hidden rounded-2xl border border-emerald-950/15 bg-[#0b2522] p-6 text-emerald-200/35 shadow-sm;
+    background-image:
+      radial-gradient(circle at 30% 25%, rgb(20 184 166 / 18%), transparent 60%),
+      repeating-linear-gradient(
+        90deg, transparent 0 12.5%, rgb(255 255 255 / 3%) 12.5% 25%
+      );
   }
 
   .chat-pitch-lines {
@@ -144,52 +146,53 @@
   }
 
   .page-title {
-    @apply font-heading text-4xl font-medium tracking-tight text-primary sm:text-5xl;
+    @apply font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl;
   }
 
   .explorer-grid {
-    @apply grid items-start gap-5 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8;
+    @apply grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8;
   }
 
   .explorer-filters {
-    @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2 lg:grid-cols-1;
+    @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2.5 lg:sticky lg:top-20 lg:grid-cols-1 lg:rounded-xl lg:border lg:border-border lg:bg-card lg:p-3.5 lg:shadow-xs;
   }
 
   .explorer-control {
-    @apply h-10 w-full min-w-0 rounded-md border border-input bg-popover px-2.5 text-sm;
+    @apply h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-2xs transition-colors focus:border-primary focus:outline-none;
   }
 
   .explorer-table {
-    @apply overflow-x-auto rounded-lg border border-border bg-popover;
+    @apply overflow-x-auto rounded-xl border border-border bg-card shadow-xs;
   }
 
   .explorer-table thead tr {
-    @apply bg-secondary text-primary;
+    @apply bg-secondary/75 text-muted-foreground;
   }
 
   .explorer-table tbody tr:hover,
   .explorer-table tbody tr:focus-within {
-    @apply bg-accent;
+    @apply bg-accent/60;
   }
 
   .detail-heading {
-    @apply mt-3 mb-6 rounded-xl bg-accent p-5 sm:p-7;
+    @apply mt-3 mb-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-7;
   }
 
   .stat-strip {
-    @apply mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3 xl:grid-cols-6;
+    @apply mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-xs sm:grid-cols-3 xl:grid-cols-6;
   }
 
   .fixture {
-    @apply rounded-lg border border-border bg-popover p-4 hover:border-primary;
+    @apply rounded-xl border border-border bg-card p-4 shadow-2xs hover:border-primary/40 hover:shadow-sm;
   }
 
   .fixture-heading {
-    @apply bg-primary text-primary-foreground;
+    @apply border-transparent bg-[#0b2522] text-white;
+    background-image: radial-gradient(circle at 80% 20%, rgb(20 184 166 / 22%), transparent 55%);
   }
 
   .fixture-heading .page-title {
-    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center text-center text-2xl text-primary-foreground wrap-break-word sm:text-4xl;
+    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center text-center text-2xl text-white wrap-break-word sm:text-4xl;
   }
 
   @media (width >= 64rem) {
@@ -212,15 +215,56 @@
 
   @media (prefers-reduced-motion: no-preference) {
     .fixture {
-      transition: border-color 160ms ease, translate 160ms ease;
+      transition: border-color 160ms ease, box-shadow 160ms ease, translate 160ms ease, scale 120ms ease;
     }
 
     .fixture:is(:hover, :focus-visible) {
       translate: 0 -2px;
     }
 
+    .fixture:active {
+      scale: 0.992;
+    }
+
     .explorer-table tbody tr {
-      transition: background-color 160ms ease;
+      transition: background-color 140ms ease;
+    }
+
+    .explorer-control {
+      transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+    }
+
+    .chat-message-in {
+      animation: chat-message-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .chat-suggestion-in {
+      animation: chat-message-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .chat-suggestion-in:nth-child(2) { animation-delay: 35ms; }
+    .chat-suggestion-in:nth-child(3) { animation-delay: 70ms; }
+    .chat-suggestion-in:nth-child(4) { animation-delay: 105ms; }
+
+    .chart-modal-in {
+      animation: chart-modal-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .chart-backdrop-in {
+      animation: chart-backdrop-enter 160ms ease-out both;
+    }
+
+    .chart-card-in {
+      animation: chat-message-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .chart-skeleton-bar {
+      transform-origin: left center;
+      animation: chart-skeleton-pulse 1.5s ease-in-out infinite;
+    }
+
+    .pitch-draw-in {
+      animation: pitch-element-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
   }
 }
@@ -282,4 +326,53 @@
 @keyframes thinking-reveal {
   from { height: 0; opacity: 0; }
   to { height: var(--collapsible-panel-height); opacity: 1; }
+}
+
+@keyframes chat-message-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes chart-modal-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.98) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes chart-backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes chart-skeleton-pulse {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scaleX(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes pitch-element-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
 }

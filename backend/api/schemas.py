@@ -6,7 +6,23 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 
 
-ChartType = Literal["table", "bar_chart", "pie_chart", "radar_chart", "scatter_plot", "timeline"]
+ChartType = Literal[
+    "table",
+    "bar_chart",
+    "pie_chart",
+    "radar_chart",
+    "scatter_plot",
+    "timeline",
+    "line_chart",
+    "quadrant_scatter",
+    "pizza_chart",
+    "heatmap_matrix",
+    "shot_map",
+    "pass_network",
+    "pitch_heatmap",
+    "pass_sonar",
+    "xg_timeline",
+]
 ColumnType = Literal["string", "number", "integer", "boolean", "date"]
 TurnStatus = Literal["answered", "partial", "clarification", "unanswerable", "error"]
 
@@ -24,6 +40,14 @@ class DatasetProvenance(BaseModel):
     metric_catalog_version: str = "v1.0.0"
     generated_sql: str | None = None
     truncated: bool = False
+    coordinate_system: str | None = None
+    scope_note: str | None = None
+
+
+class ReferenceLine(BaseModel):
+    axis: Literal["x", "y"]
+    value: float | str
+    label: str | None = None
 
 
 class DatasetSpec(BaseModel):
@@ -40,12 +64,31 @@ class ChartSpec(BaseModel):
     title: str
     subtitle: str | None = None
     data_source: str
+    secondary_data_source: str | None = None
     x_key: str | None = None
     y_key: str | None = None
     series_keys: list[str] = Field(default_factory=list)
     category_key: str | None = None
     value_keys: list[str] = Field(default_factory=list)
     label_key: str | None = None
+    orientation: Literal["vertical", "horizontal"] | None = None
+    variant: Literal["default", "lollipop", "stacked", "grouped"] | None = None
+    size_key: str | None = None
+    color_key: str | None = None
+    x2_key: str | None = None
+    y2_key: str | None = None
+    weight_key: str | None = None
+    node_id_key: str | None = None
+    source_key: str | None = None
+    target_key: str | None = None
+    highlight_values: list[str] = Field(default_factory=list)
+    reference_lines: list[ReferenceLine] = Field(default_factory=list)
+    pitch_mode: Literal["full", "attacking_half"] | None = None
+    layout: Literal["full", "half"] = "full"
+
+
+class VisualPlan(BaseModel):
+    charts: list[ChartSpec] = Field(default_factory=list, max_length=3)
 
 
 class ReasoningStep(BaseModel):

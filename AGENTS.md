@@ -12,6 +12,10 @@ This repository builds an analytics platform for the 2022 FIFA World Cup using S
 
 - Always write short, natural code comments for non-obvious coding logic (such as why a particular approach is taken, edge cases, or invariants) instead of restating what the code already shows.
 
+## Frontend design
+
+- Always apply [frontend-design](.agents/skills/frontend-design/SKILL.md) whenever making substantive changes to the frontend.
+
 ## Review after coding
 
 After every code change, including notebook code, use both skills in this order before finishing or committing.

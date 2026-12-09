@@ -1,12 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
-import { ChartRenderer } from "@/components/charts/chart-renderer";
+import { useEffect, useState } from "react";
 import {
   apiFetch,
-  type ChartSpec,
-  type DatasetSpec,
   type Paginated,
   type TeamSeasonRow,
 } from "@/lib/api";
@@ -60,40 +57,6 @@ export default function TeamsPage() {
     return () => controller.abort();
   }, [queryString]);
 
-  const { chart, dataset } = useMemo(() => {
-    const top10 = teams.slice(0, 10);
-    const ds: DatasetSpec = {
-      id: "team_xg_top10",
-      title: "Goals vs xG (Top 10)",
-      columns: [
-        { key: "team_name", label: "Team", type: "string" },
-        { key: "goals_for", label: "Goals", type: "integer" },
-        { key: "xg", label: "xG", type: "number", unit: "xG" },
-      ],
-      rows: top10.map((t) => ({
-        team_name: t.team_name,
-        goals_for: t.goals_for,
-        xg: Number(t.xg.toFixed(2)),
-      })),
-      provenance: {
-        competition_id: 43,
-        season_id: 106,
-        metric_catalog_version: "v1.0.0",
-        truncated: false,
-      },
-    };
-    const ch: ChartSpec = {
-      id: "team_xg_chart",
-      type: "bar_chart",
-      title: "Goals vs xG",
-      data_source: ds.id,
-      x_key: "team_name",
-      y_key: "goals_for",
-      series_keys: ["goals_for", "xg"],
-    };
-    return { chart: ch, dataset: ds };
-  }, [teams]);
-
   return (
     <div className="explorer-page">
       <div className="explorer-heading">
@@ -132,12 +95,6 @@ export default function TeamsPage() {
             <p className="mb-4 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
               {error}
             </p>
-          )}
-
-          {teams.length > 0 && (
-            <div className="mb-6">
-              <ChartRenderer chart={chart} dataset={dataset} />
-            </div>
           )}
 
           <div className="explorer-table">

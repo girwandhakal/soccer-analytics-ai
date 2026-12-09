@@ -4,7 +4,22 @@ export type ChartType =
   | "pie_chart"
   | "radar_chart"
   | "scatter_plot"
-  | "timeline";
+  | "timeline"
+  | "line_chart"
+  | "quadrant_scatter"
+  | "pizza_chart"
+  | "heatmap_matrix"
+  | "shot_map"
+  | "pass_network"
+  | "pitch_heatmap"
+  | "pass_sonar"
+  | "xg_timeline";
+
+export type ReferenceLine = {
+  axis: "x" | "y";
+  value: number | string;
+  label?: string | null;
+};
 
 export type JsonScalar = string | number | boolean | null;
 
@@ -26,6 +41,8 @@ export type DatasetSpec = {
     metric_catalog_version: string;
     generated_sql?: string | null;
     truncated: boolean;
+    coordinate_system?: string | null;
+    scope_note?: string | null;
   };
 };
 
@@ -35,12 +52,27 @@ export type ChartSpec = {
   title: string;
   subtitle?: string | null;
   data_source: string;
+  secondary_data_source?: string | null;
   x_key?: string | null;
   y_key?: string | null;
   series_keys?: string[];
   category_key?: string | null;
   value_keys?: string[];
   label_key?: string | null;
+  orientation?: "vertical" | "horizontal" | null;
+  variant?: "default" | "lollipop" | "stacked" | "grouped" | null;
+  size_key?: string | null;
+  color_key?: string | null;
+  x2_key?: string | null;
+  y2_key?: string | null;
+  weight_key?: string | null;
+  node_id_key?: string | null;
+  source_key?: string | null;
+  target_key?: string | null;
+  highlight_values?: string[];
+  reference_lines?: ReferenceLine[];
+  pitch_mode?: "full" | "attacking_half" | null;
+  layout?: "full" | "half";
 };
 
 export interface ReasoningStep {

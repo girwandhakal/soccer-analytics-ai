@@ -12,6 +12,8 @@ class AnalystState(TypedDict, total=False):
     resolved_entities: dict[str, list[dict[str, Any]]]
     effective_filters: dict[str, Any]
     intent: str
+    spatial_tools: list[str]
+    match_stage_hint: str | None
     clarification_message: str | None
     generated_sql: str | None
     query_columns: list[str]
@@ -24,6 +26,8 @@ class AnalystState(TypedDict, total=False):
     reasoning_steps: list[dict[str, Any]]
     datasets: list[dict[str, Any]]
     charts: list[dict[str, Any]]
+    tool_datasets: list[dict[str, Any]]
+    tool_charts: list[dict[str, Any]]
     client_turn_id: str | None
     model_name: str
     input_tokens: int

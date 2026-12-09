@@ -67,8 +67,8 @@ export default function TeamDetailPage() {
               t.pass_completion_pct !== null ? `${t.pass_completion_pct.toFixed(1)}%` : "—",
           },
         ].map((stat) => (
-          <div key={stat.label} className="bg-popover p-4">
-            <div className="text-xs text-muted-foreground">{stat.label}</div>
+          <div key={stat.label} className="bg-card p-4">
+            <div className="text-xs font-medium text-muted-foreground">{stat.label}</div>
             <div className="mt-1.5 text-2xl font-semibold text-primary tabular-nums">{stat.value}</div>
           </div>
         ))}
