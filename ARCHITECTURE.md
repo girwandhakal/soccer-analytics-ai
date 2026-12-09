@@ -17,7 +17,7 @@ The proposed relation names, endpoint paths, and response fields are starting co
 
 ## 1. Scope and user experience
 
-The platform is a local-first soccer analytics website for the 64 matches and 32 national teams of the 2022 FIFA World Cup. It combines natural-language analysis with interactive explorers backed by the same data and metric definitions. The tournament is a completed historical dataset and ingestion is an explicit batch operation. The data, database, and application stack run locally on one computer, using the OpenAI API (`gpt-5-mini`, eligible for complimentary daily tokens under data sharing) for LLM inference.
+The platform is a local-first soccer analytics website for the 64 matches and 32 national teams of the 2022 FIFA World Cup. It combines natural-language analysis with interactive explorers backed by the same data and metric definitions. The tournament is a completed historical dataset and ingestion is an explicit batch operation. The data, database, and application stack run locally on one computer, using the OpenAI API (`gpt-6-luna`, eligible for complimentary daily tokens under data sharing) for LLM inference.
 
 | Area | Capabilities |
 | --- | --- |
@@ -41,7 +41,7 @@ flowchart LR
     Graph --> Gateway[Inference gateway]
     RAG --> Gateway
     Analytics --> Gateway
-    Gateway --> OpenAI[OpenAI API · gpt-5-mini]
+    Gateway --> OpenAI[OpenAI API · gpt-6-luna]
     Gateway --> Text[BentoML text models]
     Gateway --> ML[FastAPI xG service]
     Gateway --> Cache[(Valkey)]
@@ -146,7 +146,7 @@ One turn can use several routes. Independent tool calls may run concurrently wit
 
 1. Resolve player, team, and tournament references to canonical IDs. Build the effective stage, period, position, and minutes filters from the current turn and session context.
 2. Retrieve relevant approved relations, their grain and join keys, metric definitions, and validated examples. Include edition scope and the required output columns in the generation prompt.
-3. Have the LLM (`gpt-5-mini`) return a PostgreSQL candidate and typed bind values for resolved user inputs. Parse the entire candidate with SQLGlot and require a single read-only query. Check nested queries and CTEs as well as the outer statement. Enforce approved relations and functions, reject write-capable nodes and locking clauses, and use bound parameters for data values.
+3. Have the LLM (`gpt-6-luna`) return a PostgreSQL candidate and typed bind values for resolved user inputs. Parse the entire candidate with SQLGlot and require a single read-only query. Check nested queries and CTEs as well as the outer statement. Enforce approved relations and functions, reject write-capable nodes and locking clauses, and use bound parameters for data values.
 4. Execute inside a read-only transaction with a dedicated role that has narrow grants and a controlled search path. Enforce statement and turn deadlines, row and response-size limits, and deterministic ordering for ranked results. Report truncation explicitly.
 5. Verify the returned schema, expected grain, filter scope, and applicable metric invariants. Preserve result metadata with the normalized question, metric version, dataset revision, and query result ID.
 6. Permit a bounded correction attempt for eligible parse, binding, or result-shape failures. Give the model sanitized diagnostics and validate the replacement through the same gate. Fall back to clarification, a partial answer, or an unavailable result when execution cannot yield adequate evidence.
@@ -217,7 +217,7 @@ Use a closed chart type registry for tables, bars, radar charts, scatter plots, 
 
 | Model | Serving path | Use |
 | --- | --- | --- |
-| `gpt-5-mini` | OpenAI API | Intent routing, SQL generation, and response synthesis. Pin the exact model snapshot; eligible for complimentary daily tokens under OpenAI API data sharing. |
+| `gpt-6-luna` | OpenAI API | Intent routing, SQL generation, and response synthesis. Pin the exact model snapshot; eligible for complimentary daily tokens under OpenAI API data sharing. |
 | BGE-small | Sentence Transformers behind BentoML | Offline corpus embedding and online query embedding. |
 | BGE-reranker | BentoML | Online scoring of shortlisted knowledge passages. |
 | Player similarity | Offline feature build and online pgvector search | Playing-style comparisons scoped to eligible players. |
@@ -280,7 +280,7 @@ The ingestion job accepts a configured source directory and can read the existin
 | Phase | Deliverable and completion condition |
 | --- | --- |
 | 1. Data foundation | Import the pinned edition, publish tested `core` and `analytics` relations, and independently reconcile representative player and team statistics. The first import can use Python and Pandas. |
-| 2. Conversational SQL analyst | Run LangGraph with the OpenAI API (`gpt-5-mini`), full approved schema context, bounded SQL repair, validated read-only execution, and persisted conversational filters. Pass reference SQL and rejection cases. |
+| 2. Conversational SQL analyst | Run LangGraph with the OpenAI API (`gpt-6-luna`), full approved schema context, bounded SQL repair, validated read-only execution, and persisted conversational filters. Pass reference SQL and rejection cases. |
 | 3. Website and visual responses | Deliver chat and player, team, and match explorers. Verify the REST and SSE paths with validated tables and charts. |
 | 4. Retrieval | Add schema embeddings and a curated tactical corpus, hybrid search, reranking, and citation checks. Benchmark against the simpler retrieval baselines. |
 | 5. Specialized tools | Deliver shot maps, passing networks, comparisons, percentiles, and playing-style similarity. Verify representative outputs against match events and cohort fixtures. |
