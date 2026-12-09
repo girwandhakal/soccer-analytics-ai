@@ -304,12 +304,6 @@ const AssistantMessage: FC = () => {
     ReasoningGroup,
   } = useContext(ThreadComponentsContext);
   const activeStage = useAuiState((s) => s.message.metadata.custom.activeStage);
-  const isRunning = useAuiState((s) => s.message.runState === "in-progress");
-  const hasStages = useAuiState((s) => {
-    const stages = s.message.metadata.custom.thinkingStages;
-    return Array.isArray(stages) && stages.length > 0;
-  });
-  const showStepsInFooter = !isRunning && hasStages && !ReasoningGroup;
 
   return (
     <MessagePrimitive.Root
@@ -332,7 +326,6 @@ const AssistantMessage: FC = () => {
                 if (ReasoningGroup) {
                   return <ReasoningGroup group={part}>{children}</ReasoningGroup>;
                 }
-                if (showStepsInFooter) return <></>;
                 const running = part.status.type === "running";
                 const triggerLabel =
                   running && typeof activeStage === "string" ? activeStage : "Thinking";
@@ -374,44 +367,30 @@ const AssistantMessage: FC = () => {
         <MessageError />
       </div>
 
-      {!isRunning && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 font-sans">
+      <div className="mt-1 flex h-6 items-center">
+        <AuiIf condition={(s) => s.message.runState !== "in-progress"}>
           <AssistantActionBar />
-          {showStepsInFooter && <ThinkingStages compact />}
-        </div>
-      )}
+        </AuiIf>
+      </div>
     </MessagePrimitive.Root>
   );
 };
 
-function ThinkingStages({ children, compact = false }: PropsWithChildren<{ compact?: boolean }>) {
+function ThinkingStages({ children }: PropsWithChildren) {
   const stages = useAuiState((s) => s.message.metadata.custom.thinkingStages) as
     | { label: string; phase: "start" | "done" }[]
     | undefined;
   if (!stages) return children;
 
   return (
-    <ol
-      aria-label="Thinking steps"
-      className={
-        compact
-          ? "flex min-w-0 flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground"
-          : "space-y-2"
-      }
-    >
+    <ol className="space-y-2">
       {stages.map(({ label, phase }, index) => (
         // A turn appends stages in order, and the final response uses different stage IDs.
-        <li
-          key={`${index}-${label}`}
-          className={cn("flex items-center gap-1.5", !compact && "thinking-stage-row")}
-        >
+        <li key={`${index}-${label}`} className="thinking-stage-row flex items-center gap-2">
           <span
             key={phase}
             aria-hidden="true"
-            className={cn(
-              "grid size-4 shrink-0 place-items-center",
-              !compact && "thinking-stage-mark text-primary",
-            )}
+            className="thinking-stage-mark grid size-4 shrink-0 place-items-center text-primary"
           >
             {phase === "done" ? <CheckIcon className="size-3" /> : "•"}
           </span>
@@ -426,7 +405,7 @@ function ThinkingStages({ children, compact = false }: PropsWithChildren<{ compa
 const AssistantActionBar: FC = () => (
   <ActionBarPrimitive.Root
     autohide="never"
-    className="flex shrink-0 gap-1 text-muted-foreground"
+    className="flex gap-1 text-muted-foreground"
   >
     <ActionBarPrimitive.Copy render={<TooltipIconButton tooltip="Copy" />}>
       <AuiIf condition={(s) => s.message.isCopied}>
