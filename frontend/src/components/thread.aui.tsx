@@ -1,13 +1,7 @@
 "use client";
 
 import { MarkdownText } from "@/components/markdown-text";
-import {
-  Reasoning,
-  ReasoningContent,
-  ReasoningRoot,
-  ReasoningText,
-  ReasoningTrigger,
-} from "@/components/reasoning.aui";
+import { Reasoning } from "@/components/reasoning.aui";
 import { ToolFallback } from "@/components/tool-fallback.aui";
 import {
   ToolGroupContent,
@@ -71,11 +65,6 @@ const DefaultToolGroup: FC<PropsWithChildren<{ group: ThreadGroupPart }>> = ({
     </ToolGroupRoot>
   );
 };
-
-const reasoningDuration = (timing: ThreadGroupPart["timing"]) =>
-  timing?.completedAt === undefined
-    ? undefined
-    : Math.round((timing.completedAt - timing.startedAt) / 1000);
 
 export type ThreadComponents = {
   Welcome?: ComponentType | undefined;
@@ -303,7 +292,19 @@ const AssistantMessage: FC = () => {
     ToolGroup,
     ReasoningGroup,
   } = useContext(ThreadComponentsContext);
-  const activeStage = useAuiState((s) => s.message.metadata.custom.activeStage);
+  const thinkingLabel = useAuiState((s) => {
+    const { runState, metadata, parts } = s.message;
+    const activeStage = metadata.custom.activeStage;
+    // The answer itself signals progress once the writing phase begins.
+    if (
+      runState !== "in-progress" ||
+      activeStage === "Writing answer" ||
+      parts.some((part) => part.type === "text")
+    ) {
+      return null;
+    }
+    return typeof activeStage === "string" ? activeStage : "Thinking";
+  });
 
   return (
     <MessagePrimitive.Root
@@ -311,7 +312,22 @@ const AssistantMessage: FC = () => {
       className="relative motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200"
     >
       <div className="leading-relaxed text-foreground wrap-break-word">
-        <MessagePrimitive.GroupedParts groupBy={messageGroupBy}>
+        {thinkingLabel && (
+          <div
+            className="mb-2 flex items-center gap-2 font-sans text-sm text-muted-foreground"
+            role="status"
+          >
+            <span className="thinking-activity" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span key={thinkingLabel} className="thinking-stage-label">
+              {thinkingLabel}
+            </span>
+          </div>
+        )}
+        <MessagePrimitive.GroupedParts groupBy={messageGroupBy} indicator="never">
           {({ part, children }) => {
             switch (part.type) {
               case "group-chainOfThought":
@@ -322,43 +338,14 @@ const AssistantMessage: FC = () => {
                 ) : (
                   <DefaultToolGroup group={part}>{children}</DefaultToolGroup>
                 );
-              case "group-reasoning": {
-                if (ReasoningGroup) {
-                  return <ReasoningGroup group={part}>{children}</ReasoningGroup>;
-                }
-                const running = part.status.type === "running";
-                const triggerLabel =
-                  running && typeof activeStage === "string" ? activeStage : "Thinking";
-                return (
-                  <ReasoningRoot variant="ghost" className="mb-2 w-fit font-sans">
-                    <ReasoningTrigger
-                      active={running}
-                      label={triggerLabel}
-                      duration={reasoningDuration(part.timing)}
-                    />
-                    <ReasoningContent>
-                      <ReasoningText>
-                        <ThinkingStages>{children}</ThinkingStages>
-                      </ReasoningText>
-                    </ReasoningContent>
-                  </ReasoningRoot>
-                );
-              }
+              case "group-reasoning":
+                return ReasoningGroup ? <ReasoningGroup group={part}>{children}</ReasoningGroup> : null;
               case "text":
                 return <MarkdownText />;
               case "reasoning":
                 return <Reasoning {...part} />;
               case "tool-call":
                 return part.toolUI ?? <ToolFallbackComponent {...part} />;
-              case "indicator":
-                return (
-                  <span
-                    className="inline-block py-1 text-sm text-muted-foreground shimmer motion-reduce:animate-none"
-                    role="status"
-                  >
-                    Thinking
-                  </span>
-                );
               default:
                 return null;
             }
@@ -375,32 +362,6 @@ const AssistantMessage: FC = () => {
     </MessagePrimitive.Root>
   );
 };
-
-function ThinkingStages({ children }: PropsWithChildren) {
-  const stages = useAuiState((s) => s.message.metadata.custom.thinkingStages) as
-    | { label: string; phase: "start" | "done" }[]
-    | undefined;
-  if (!stages) return children;
-
-  return (
-    <ol className="space-y-2">
-      {stages.map(({ label, phase }, index) => (
-        // A turn appends stages in order, and the final response uses different stage IDs.
-        <li key={`${index}-${label}`} className="thinking-stage-row flex items-center gap-2">
-          <span
-            key={phase}
-            aria-hidden="true"
-            className="thinking-stage-mark grid size-4 shrink-0 place-items-center text-primary"
-          >
-            {phase === "done" ? <CheckIcon className="size-3" /> : "•"}
-          </span>
-          <span>{label}</span>
-          <span className="sr-only">{phase === "done" ? "Complete" : "In progress"}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
 
 const AssistantActionBar: FC = () => (
   <ActionBarPrimitive.Root
