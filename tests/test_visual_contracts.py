@@ -17,10 +17,25 @@ class TestVisualContracts(unittest.TestCase):
         with self.assertRaises(ValidationError):
             ChartSpec(
                 id="c1",
-                type="pie_chart",  # type: ignore[arg-type]
+                type="unknown_chart",  # type: ignore[arg-type]
                 title="Invalid",
                 data_source="query_result_001",
             )
+
+    def test_prefers_pie_for_valid_part_to_whole_values(self) -> None:
+        rows = [{"half": "First half", "goals": 8}, {"half": "Second half", "goals": 12}]
+        _, charts = build_visual_payload(["half", "goals"], rows, prefer_pie=True)
+        self.assertEqual(
+            (charts[0].type, charts[0].category_key, charts[0].y_key),
+            ("pie_chart", "half", "goals"),
+        )
+        for invalid in (
+            [rows[0], {**rows[1], "goals": -1}],
+            [{**row, "goals": 0} for row in rows],
+            [rows[0], rows[0]],
+        ):
+            _, charts = build_visual_payload(["half", "goals"], invalid, prefer_pie=True)
+            self.assertTrue(all(chart.type != "pie_chart" for chart in charts))
 
     def test_rejects_missing_dataset_or_invalid_column_key(self) -> None:
         ds = DatasetSpec(

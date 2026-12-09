@@ -97,7 +97,7 @@ class TestApiChatSSE(unittest.TestCase):
             sqls=[
                 SQLCandidate(
                     sql=(
-                        "SELECT player_name, goals, xg, assists "
+                        "SELECT player_name, goals "
                         "FROM analytics.player_stats "
                         "WHERE player_id IN (5503, 3009) ORDER BY goals DESC"
                     ),
@@ -114,7 +114,7 @@ class TestApiChatSSE(unittest.TestCase):
         self.created_conversations.append(conv_id)
 
         client_turn_id = str(uuid4())
-        msg = "Compare Messi and Mbappe's goals"
+        msg = "Create a pie chart comparing Messi and Mbappe's goals"
         sse_res = client.post(
             f"/api/v1/conversations/{conv_id}/turns",
             json={"client_turn_id": client_turn_id, "message": msg},
@@ -131,13 +131,25 @@ class TestApiChatSSE(unittest.TestCase):
         self.assertEqual(event_names[-1], "response")
         self.assertLess(event_names.index("tool_start"), event_names.index("tool_result"))
         self.assertLess(event_names.index("tool_result"), event_names.index("text_delta"))
+        labels = [
+            "Understanding question",
+            "Generating query",
+            "Checking results",
+            "Preparing visualization",
+            "Writing answer",
+        ]
+        self.assertEqual(
+            [(data["label"], data["phase"]) for event, data in events if event == "progress"],
+            [(label, phase) for label in labels for phase in ("start", "done")],
+        )
 
         final_payload = events[-1][1]
         self.assertEqual(final_payload["status"], "answered")
         self.assertFalse(final_payload["replayed"])
         self.assertEqual(len(final_payload["datasets"]), 1)
         self.assertEqual(len(final_payload["charts"]), 1)
-        self.assertEqual(final_payload["charts"][0]["type"], "bar_chart")
+        self.assertEqual(final_payload["charts"][0]["type"], "pie_chart")
+        self.assertEqual([step["label"] for step in final_payload["reasoning_steps"]], labels)
 
         # Duplicate client_turn_id with identical message replays stored response without invoking LLM again.
         replay_res = client.post(
@@ -148,6 +160,7 @@ class TestApiChatSSE(unittest.TestCase):
         replay_events = _parse_sse(replay_res.text)
         self.assertEqual(replay_events[-1][0], "response")
         self.assertTrue(replay_events[-1][1]["replayed"])
+        self.assertEqual(replay_events[-1][1]["reasoning_steps"], final_payload["reasoning_steps"])
 
         # Reusing client_turn_id with a different message must return 409 Conflict.
         conflict_res = client.post(

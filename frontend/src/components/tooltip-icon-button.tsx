@@ -30,7 +30,7 @@ export const TooltipIconButton = forwardRef<
               size="icon"
               {...rest}
               className={cn(
-                "aui-button-icon size-6 p-1 active:scale-90",
+                "aui-button-icon size-6 p-1 transition-[color,background-color,scale] duration-150 ease-[cubic-bezier(0.32,0.72,0,1)] motion-safe:active:scale-95 motion-reduce:transition-none",
                 className,
               )}
               ref={ref}

@@ -1,6 +1,7 @@
 """LangGraph workflow for the Phase 2 conversational SQL analyst."""
 
 import json
+import re
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -22,6 +23,8 @@ from data.ingestion.db import resolve_dsn, resolve_env
 
 
 MAX_REPAIR_ATTEMPTS = 2
+
+PIE_CHART_REQUEST = re.compile(r"\bpie[\s-]+chart\b", re.IGNORECASE)
 DEFAULT_MODEL = "gpt-6-luna"
 
 
@@ -241,11 +244,12 @@ def _plan_and_resolve(
     llm: Any,
     dsn: str | None,
 ) -> dict[str, Any]:
+    label = "Understanding question"
     _emit(
         {
             "type": "stage",
             "stage": "resolving_entities",
-            "label": "Resolving entities",
+            "label": label,
             "detail": "Matching players, teams, and stage filters",
         }
     )
@@ -273,7 +277,7 @@ def _plan_and_resolve(
             {
                 "type": "stage_done",
                 "stage": "resolving_entities",
-                "label": "Resolving entities",
+                "label": label,
                 "detail": detail,
             }
         )
@@ -285,7 +289,7 @@ def _plan_and_resolve(
             "reasoning_steps": _append_step(
                 state,
                 "plan_and_resolve",
-                "Resolving entities",
+                label,
                 detail,
             ),
             "answer_markdown": plan.reason
@@ -329,14 +333,14 @@ def _plan_and_resolve(
     steps = _append_step(
         state,
         "plan_and_resolve",
-        "Resolving entities",
+        label,
         plan_detail,
     )
     _emit(
         {
             "type": "stage_done",
             "stage": "resolving_entities",
-            "label": "Resolving entities",
+            "label": label,
             "detail": plan_detail,
         }
     )
@@ -378,18 +382,27 @@ def _plan_and_resolve(
 
 
 def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
+    attempt = int(state.get("repair_attempts", 0))
+    retrying = bool(state.get("sql_error"))
+    stage = f"retrying_query_{attempt}" if retrying else "generating_sql"
+    label = "Retrying query" if retrying else "Generating query"
     _emit(
         {
             "type": "stage",
-            "stage": "generating_sql",
-            "label": "Generating SQL",
-            "detail": "Repairing query" if state.get("sql_error") else "Drafting analytical query",
+            "stage": stage,
+            "label": label,
+            "detail": "Repairing query" if retrying else "Drafting analytical query",
         }
     )
     sql_llm = llm.with_structured_output(SQLCandidate)
     schema_context = build_schema_context()
+    pie_rule = (
+        "- For the pie chart, return one row per mutually exclusive category with a text label and one "
+        "nonnegative numeric value. Prefer raw counts and exclude subtotal and total rows.\n"
+        if PIE_CHART_REQUEST.search(state["user_message"]) else ""
+    )
     repair_note = ""
-    if state.get("sql_error"):
+    if retrying:
         repair_note = (
             f"\nPrevious SQL failed with error:\n{state['sql_error']}\n"
             f"Previous SQL was:\n{state.get('generated_sql')}\n"
@@ -403,6 +416,12 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
         "- Use exact resolved player_id / team_id values when provided in Resolved Entities.\n"
         "- Apply effective_filters.stage: if 'knockout', filter stage_name <> 'Group Stage' (using player_match_stats, team_match_stats, v_shots, or v_passes); if 'group', filter stage_name = 'Group Stage'.\n"
         "- Include explicit ORDER BY for rankings and LIMIT <= 100.\n"
+        "- For goals by half or period, count analytics.v_shots where is_goal, plus Own Goal For "
+        "events (type_id = 25) from analytics.v_match_timeline. Scope timeline rows through edition match IDs "
+        "from analytics.team_match_stats with DISTINCT or EXISTS. Never count Own Goal Against separately. "
+        "Use period 1 for first half, 2 for second half, and 3–4 for extra time. Exclude period 5 unless "
+        "the user explicitly asks about shootouts.\n"
+        f"{pie_rule}"
         "- Do NOT query core.*, raw.*, or ai.*.\n\n"
         f"{schema_context}\n"
         f"Recent conversation:\n{_format_history(state.get('history', []))}\n\n"
@@ -414,15 +433,15 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
     candidate, usage_updates = _invoke_tracked(sql_llm, prompt, _resolve_model_name(llm), state)
     steps = _append_step(
         state,
-        "generate_sql",
-        "Generating SQL",
+        f"retry_query_{attempt}" if retrying else "generate_sql",
+        label,
         candidate.reasoning,
     )
     _emit(
         {
             "type": "stage_done",
-            "stage": "generating_sql",
-            "label": "Generating SQL",
+            "stage": stage,
+            "label": label,
             "detail": candidate.reasoning,
             "generated_sql": candidate.sql,
         }
@@ -432,12 +451,16 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
 
 def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     sql_text = state.get("generated_sql") or ""
-    tool_call_id = f"sql_{state.get('turn_id', 'turn')}_{int(state.get('repair_attempts', 0)) + 1}"
+    attempt = int(state.get("repair_attempts", 0))
+    stage = f"executing_sql_{attempt}" if attempt else "executing_sql"
+    step = f"execute_sql_{attempt}" if attempt else "execute_sql"
+    label = "Checking results"
+    tool_call_id = f"sql_{state.get('turn_id', 'turn')}_{attempt + 1}"
     _emit(
         {
             "type": "stage",
-            "stage": "executing_sql",
-            "label": "Executing SQL",
+            "stage": stage,
+            "label": label,
             "detail": "Running read-only query",
         }
     )
@@ -454,7 +477,7 @@ def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         detail = f"Returned {result.row_count} row(s)" + (
             " (truncated at 100)" if result.truncated else ""
         )
-        steps = _append_step(state, "execute_sql", "Executing SQL", detail)
+        steps = _append_step(state, step, label, detail)
         _emit(
             {
                 "type": "tool_result",
@@ -472,8 +495,8 @@ def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         _emit(
             {
                 "type": "stage_done",
-                "stage": "executing_sql",
-                "label": "Executing SQL",
+                "stage": stage,
+                "label": label,
                 "detail": detail,
             }
         )
@@ -486,7 +509,7 @@ def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
             "reasoning_steps": steps,
         }
     except (SQLValidationError, psycopg.Error) as exc:
-        steps = _append_step(state, "execute_sql", "Executing SQL", str(exc))
+        steps = _append_step(state, step, label, str(exc))
         _emit(
             {
                 "type": "tool_result",
@@ -500,14 +523,14 @@ def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         _emit(
             {
                 "type": "stage_done",
-                "stage": "executing_sql",
-                "label": "Executing SQL",
+                "stage": stage,
+                "label": label,
                 "detail": str(exc),
             }
         )
         return {
             "sql_error": str(exc),
-            "repair_attempts": int(state.get("repair_attempts", 0)) + 1,
+            "repair_attempts": attempt + 1,
             "reasoning_steps": steps,
         }
 
@@ -531,7 +554,16 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         title=state["user_message"][:80],
         generated_sql=state.get("generated_sql"),
         truncated=bool(state.get("query_truncated")),
+        prefer_pie=bool(PIE_CHART_REQUEST.search(state["user_message"])),
     )
+    steps = list(state.get("reasoning_steps", []))
+    visualization = {
+        "stage": "prepare_visualization",
+        "label": "Preparing visualization",
+        "detail": "",
+    }
+    if charts and datasets:
+        _emit({"type": "stage", **visualization})
     serialized_datasets = [ds.model_dump() for ds in datasets]
     serialized_charts = [ch.model_dump() for ch in charts]
     if serialized_charts and serialized_datasets:
@@ -542,7 +574,11 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
                 "charts": serialized_charts,
             }
         )
+        _emit({"type": "stage_done", **visualization})
+        steps.append({"step": visualization["stage"], "label": visualization["label"], "detail": ""})
 
+    writing = {"stage": "write_answer", "label": "Writing answer", "detail": ""}
+    _emit({"type": "stage", **writing})
     _emit({"type": "answer_start"})
 
     truncation_note = (
@@ -555,8 +591,15 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         if stage != "all"
         else "Do NOT mention stage filters or say 'all stages' / 'no stage filter'. "
     )
+    chart_rule = (
+        "The app is displaying the visualization. Write a short takeaway in prose. "
+        "Do not draw another chart or reproduce it as Mermaid, code, or a Markdown table.\n"
+        if serialized_charts
+        else ""
+    )
     prompt = (
         "Answer the user's question directly and concisely in Markdown using ONLY the SQL query results below.\n"
+        f"{chart_rule}"
         f"Cite exact numbers directly without meta-commentary. {stage_rule}"
         "State clearly if 0 rows matched.\n\n"
         f"User Question: {state['user_message']}\n"
@@ -567,11 +610,13 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"{truncation_note}"
     )
     answer_text, usage_updates = _stream_tracked(llm, prompt, _resolve_model_name(llm), state)
+    _emit({"type": "stage_done", **writing})
+    steps.append({"step": writing["stage"], "label": writing["label"], "detail": ""})
     return {
         **usage_updates,
         "status": "answered",
         "answer_markdown": answer_text,
-        "reasoning_steps": list(state.get("reasoning_steps", [])),
+        "reasoning_steps": steps,
         "datasets": serialized_datasets,
         "charts": serialized_charts,
     }

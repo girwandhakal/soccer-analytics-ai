@@ -16,6 +16,27 @@ function buildChartOption(
     color: "#252422",
   };
 
+  if (chart.type === "pie_chart" && chart.category_key && chart.y_key) {
+    const { category_key, y_key } = chart;
+    return {
+      textStyle: baseTextStyle,
+      color: SERIES_COLORS,
+      tooltip: { trigger: "item", renderMode: "richText", formatter: "{b}: {c} ({d}%)" },
+      legend: { type: "scroll", bottom: 0, selectedMode: false },
+      series: [{
+        type: "pie",
+        radius: "64%",
+        center: ["50%", "45%"],
+        stillShowZeroSum: false,
+        label: { position: "outside", formatter: "{d}%", color: baseTextStyle.color },
+        data: dataset.rows.map((row) => ({
+          name: String(row[category_key]),
+          value: Number(row[y_key]),
+        })),
+      }],
+    };
+  }
+
   if (chart.type === "bar_chart" || chart.type === "timeline") {
     const isLine = chart.type === "timeline";
     const xKey = chart.x_key ?? dataset.columns[0]?.key ?? "";
