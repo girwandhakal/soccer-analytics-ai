@@ -543,14 +543,7 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
             }
         )
 
-    _emit(
-        {
-            "type": "stage",
-            "stage": "streaming_answer",
-            "label": "Streaming answer",
-            "detail": f"Writing answer from {len(rows)} row(s)",
-        }
-    )
+    _emit({"type": "answer_start"})
 
     truncation_note = (
         "Note: Result set was truncated at 100 rows." if state.get("query_truncated") else ""
@@ -566,17 +559,11 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"{truncation_note}"
     )
     answer_text, usage_updates = _stream_tracked(llm, prompt, _resolve_model_name(llm), state)
-    steps = _append_step(
-        state,
-        "synthesize_answer",
-        "Streaming answer",
-        f"{len(charts)} visual(s), {len(rows)} row(s)",
-    )
     return {
         **usage_updates,
         "status": "answered",
         "answer_markdown": answer_text,
-        "reasoning_steps": steps,
+        "reasoning_steps": list(state.get("reasoning_steps", [])),
         "datasets": serialized_datasets,
         "charts": serialized_charts,
     }

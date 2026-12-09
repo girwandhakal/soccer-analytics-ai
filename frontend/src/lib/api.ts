@@ -338,6 +338,7 @@ export type TurnStreamEvent =
   | { event: "tool_start"; data: SSEToolEvent }
   | { event: "tool_result"; data: SSEToolEvent }
   | { event: "visuals"; data: SSEVisualsEvent }
+  | { event: "answer_start"; data: Record<string, never> }
   | { event: "text_delta"; data: { delta: string } }
   | { event: "response"; data: TurnResponsePayload };
 
@@ -401,6 +402,8 @@ export async function* streamConversationTurn(
           yield { event: "tool_result", data: parsed as SSEToolEvent };
         } else if (eventName === "visuals") {
           yield { event: "visuals", data: parsed as SSEVisualsEvent };
+        } else if (eventName === "answer_start") {
+          yield { event: "answer_start", data: {} };
         } else if (eventName === "text_delta") {
           yield { event: "text_delta", data: parsed as { delta: string } };
         } else if (eventName === "response") {

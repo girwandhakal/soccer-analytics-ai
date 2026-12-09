@@ -252,14 +252,13 @@ const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
             <AuiIf condition={(s) => !s.composer.canCancel}>
               <ComposerPrimitive.Send
                 render={
-                  <TooltipIconButton
-                    tooltip="Send"
-                    side="bottom"
+                  <Button
                     type="button"
                     variant="default"
                     size="icon"
                     className="size-8 rounded-md bg-primary text-primary-foreground hover:bg-primary/90"
                     aria-label="Send message"
+                    title="Send"
                   />
                 }
               >

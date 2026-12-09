@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   AssistantRuntimeProvider,
   makeAssistantToolUI,
@@ -272,9 +272,6 @@ export function AnalystChat() {
                 detail: ev.data.detail,
                 phase,
               });
-              if (ev.data.stage === "streaming_answer") {
-                reasoningDone = true;
-              }
               setLiveStage(ev.data.label);
               yield {
                 content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
@@ -316,10 +313,12 @@ export function AnalystChat() {
                   textDone: false,
                 }),
               };
-            } else if (ev.event === "text_delta") {
+            } else if (ev.event === "answer_start" || ev.event === "text_delta") {
               reasoningDone = true;
-              setLiveStage("Streaming answer");
-              answerText += ev.data.delta;
+              setLiveStage(null);
+              if (ev.event === "text_delta") {
+                answerText += ev.data.delta;
+              }
               yield {
                 content: buildStreamParts(stages, sqlCalls, visuals, answerText, {
                   reasoningDone: true,
@@ -383,11 +382,11 @@ export function AnalystChat() {
     [],
   );
 
-  const handleReset = () => {
+  const handleReset = useCallback(() => {
     conversationIdRef.current = null;
     setLiveStage(null);
     setResetKey((k) => k + 1);
-  };
+  }, []);
 
   return (
     <ChatSession
@@ -416,25 +415,33 @@ function ChatSession({
     },
   });
 
+  const ComposerExtra = useCallback(
+    () => (
+      <button
+        type="button"
+        onClick={onReset}
+        className="px-1.5 py-1 text-xs text-muted-foreground hover:text-primary transition-colors"
+      >
+        New chat
+      </button>
+    ),
+    [onReset],
+  );
+
+  const threadComponents = useMemo(
+    () => ({
+      liveStage,
+      ComposerExtra,
+    }),
+    [liveStage, ComposerExtra],
+  );
+
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <VisualResponseToolUI />
       <SqlQueryToolUI />
       <div className="h-[calc(100dvh-3.5rem)]">
-        <Thread
-          components={{
-            liveStage,
-            ComposerExtra: () => (
-              <button
-                type="button"
-                onClick={onReset}
-                className="px-1.5 py-1 text-xs text-muted-foreground hover:text-primary transition-colors"
-              >
-                New chat
-              </button>
-            ),
-          }}
-        />
+        <Thread components={threadComponents} />
       </div>
     </AssistantRuntimeProvider>
   );

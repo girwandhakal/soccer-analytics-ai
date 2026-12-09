@@ -511,7 +511,7 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
                                     "generated_sql": chunk.get("generated_sql"),
                                 },
                             )
-                        elif ev_type in {"tool_start", "tool_result", "visuals", "text_delta"}:
+                        elif ev_type in {"tool_start", "tool_result", "visuals", "answer_start", "text_delta"}:
                             yield _sse_event(ev_type, chunk)
                     elif mode == "updates" and isinstance(chunk, dict):
                         for update in chunk.values():
