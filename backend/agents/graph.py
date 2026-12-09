@@ -548,11 +548,19 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
     truncation_note = (
         "Note: Result set was truncated at 100 rows." if state.get("query_truncated") else ""
     )
+    stage = (state.get("effective_filters") or {}).get("stage", "all")
+    stage_line = f"Active Stage Filter: {stage}\n" if stage != "all" else ""
+    stage_rule = (
+        f"Mention that results are filtered to the {stage} stage. "
+        if stage != "all"
+        else "Do NOT mention stage filters or say 'all stages' / 'no stage filter'. "
+    )
     prompt = (
-        "Write a concise, accurate Markdown answer to the user's question using ONLY the SQL query results below.\n"
-        "Cite exact numbers, note active stage filters if applied, and state clearly if 0 rows matched.\n\n"
+        "Answer the user's question directly and concisely in Markdown using ONLY the SQL query results below.\n"
+        f"Cite exact numbers directly without meta-commentary. {stage_rule}"
+        "State clearly if 0 rows matched.\n\n"
         f"User Question: {state['user_message']}\n"
-        f"Effective Filters: {json.dumps(state.get('effective_filters', {}))}\n"
+        f"{stage_line}"
         f"Executed SQL:\n```sql\n{state.get('generated_sql')}\n```\n"
         f"Columns: {json.dumps(state.get('query_columns', []))}\n"
         f"Rows ({len(rows)}): {json.dumps(rows)}\n"
