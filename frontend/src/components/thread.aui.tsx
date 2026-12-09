@@ -304,6 +304,12 @@ const AssistantMessage: FC = () => {
     ReasoningGroup,
   } = useContext(ThreadComponentsContext);
   const activeStage = useAuiState((s) => s.message.metadata.custom.activeStage);
+  const isRunning = useAuiState((s) => s.message.runState === "in-progress");
+  const hasStages = useAuiState((s) => {
+    const stages = s.message.metadata.custom.thinkingStages;
+    return Array.isArray(stages) && stages.length > 0;
+  });
+  const showStepsInFooter = !isRunning && hasStages && !ReasoningGroup;
 
   return (
     <MessagePrimitive.Root
@@ -326,6 +332,7 @@ const AssistantMessage: FC = () => {
                 if (ReasoningGroup) {
                   return <ReasoningGroup group={part}>{children}</ReasoningGroup>;
                 }
+                if (showStepsInFooter) return <></>;
                 const running = part.status.type === "running";
                 const triggerLabel =
                   running && typeof activeStage === "string" ? activeStage : "Thinking";
@@ -367,11 +374,21 @@ const AssistantMessage: FC = () => {
         <MessageError />
       </div>
 
-      <div className="mt-1 flex h-6 items-center">
-        <AuiIf condition={(s) => s.message.runState !== "in-progress"}>
+      {!isRunning && (
+        <div className="mt-1 flex items-start gap-2 font-sans">
           <AssistantActionBar />
-        </AuiIf>
-      </div>
+          {showStepsInFooter && (
+            <ReasoningRoot variant="ghost" className="mb-0 w-fit min-w-0">
+              <ReasoningTrigger label="Steps" className="min-h-8 w-fit px-1.5 text-xs" />
+              <ReasoningContent>
+                <ReasoningText className="mt-1 rounded-md bg-accent px-3 py-2">
+                  <ThinkingStages />
+                </ReasoningText>
+              </ReasoningContent>
+            </ReasoningRoot>
+          )}
+        </div>
+      )}
     </MessagePrimitive.Root>
   );
 };
@@ -405,7 +422,7 @@ function ThinkingStages({ children }: PropsWithChildren) {
 const AssistantActionBar: FC = () => (
   <ActionBarPrimitive.Root
     autohide="never"
-    className="flex gap-1 text-muted-foreground"
+    className="mt-1 flex shrink-0 gap-1 text-muted-foreground"
   >
     <ActionBarPrimitive.Copy render={<TooltipIconButton tooltip="Copy" />}>
       <AuiIf condition={(s) => s.message.isCopied}>
