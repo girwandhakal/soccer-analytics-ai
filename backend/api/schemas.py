@@ -166,3 +166,95 @@ class PaginatedResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class CreateDashboardRequest(BaseModel):
+    title: str = Field(default="Untitled Dashboard", min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title must not be blank.")
+        return stripped
+
+
+class UpdateDashboardRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title must not be blank.")
+        return stripped
+
+
+class AddDashboardWidgetRequest(BaseModel):
+    chart: ChartSpec
+    dataset: DatasetSpec
+    secondary_dataset: DatasetSpec | None = None
+    col_span: Literal[1, 2] = 1
+
+
+class UpdateDashboardWidgetRequest(BaseModel):
+    position: int | None = Field(default=None, ge=0)
+    col_span: Literal[1, 2] | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def _strip_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("title must not be blank.")
+        return stripped
+
+
+class DashboardWidgetLayoutItem(BaseModel):
+    widget_id: UUID
+    x: int = Field(..., ge=0, le=11)
+    y: int = Field(..., ge=0)
+    w: int = Field(..., ge=1, le=12)
+    h: int = Field(..., ge=1, le=24)
+
+
+class UpdateDashboardLayoutRequest(BaseModel):
+    items: list[DashboardWidgetLayoutItem] = Field(default_factory=list)
+
+
+class DashboardWidgetResponse(BaseModel):
+    widget_id: str
+    dashboard_id: str
+    position: int
+    col_span: Literal[1, 2]
+    x: int = 0
+    y: int = 0
+    w: int = 6
+    h: int = 8
+    chart: ChartSpec
+    dataset: DatasetSpec
+    secondary_dataset: DatasetSpec | None = None
+    created_at: str
+
+
+class DashboardSummaryResponse(BaseModel):
+    dashboard_id: str
+    title: str
+    is_current: bool
+    widget_count: int = 0
+    created_at: str
+    updated_at: str
+
+
+class DashboardDetailResponse(BaseModel):
+    dashboard_id: str
+    title: str
+    is_current: bool
+    created_at: str
+    updated_at: str
+    widgets: list[DashboardWidgetResponse] = Field(default_factory=list)

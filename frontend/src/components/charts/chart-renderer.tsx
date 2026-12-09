@@ -18,10 +18,12 @@ function EChartsSurface({
   chart,
   dataset,
   expanded,
+  fillContainer = false,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   expanded: boolean;
+  fillContainer?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const option = useMemo(() => buildChartOption(chart, dataset), [chart, dataset]);
@@ -38,20 +40,31 @@ function EChartsSurface({
     instance.setOption({
       animation: !prefersReducedMotion,
       animationDuration: 540,
-      animationDurationUpdate: 260,
+      animationDurationUpdate: 0,
       animationEasing: "cubicOut",
       animationDelay: (idx: number) => Math.min(idx * 20, 260),
       ...option,
     });
 
-    const observer = new ResizeObserver(() => instance.resize());
+    let rafId = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        instance.resize({ animation: { duration: 0 } });
+      });
+    });
     observer.observe(containerRef.current);
 
     return () => {
+      cancelAnimationFrame(rafId);
       observer.disconnect();
       instance.dispose();
     };
   }, [option]);
+
+  if (fillContainer && !expanded) {
+    return <div ref={containerRef} className="h-full w-full overflow-hidden" />;
+  }
 
   const isHorizontalBar = isHorizontalBarChart(chart, dataset);
   const dynamicHeight = isHorizontalBar
@@ -85,13 +98,23 @@ export function ChartRenderer({
   chart,
   dataset,
   secondaryDataset,
+  fillContainer = false,
+  onRename,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
+  fillContainer?: boolean;
+  onRename?: (title: string) => void;
 }) {
   return (
-    <ChartCard chart={chart} dataset={dataset}>
+    <ChartCard
+      chart={chart}
+      dataset={dataset}
+      secondaryDataset={secondaryDataset}
+      isDashboard={fillContainer}
+      onRename={onRename}
+    >
       {(expanded) =>
         PITCH_TYPES.has(chart.type) ? (
           <PitchChart
@@ -99,9 +122,15 @@ export function ChartRenderer({
             dataset={dataset}
             secondaryDataset={secondaryDataset}
             expanded={expanded}
+            fillContainer={fillContainer}
           />
         ) : (
-          <EChartsSurface chart={chart} dataset={dataset} expanded={expanded} />
+          <EChartsSurface
+            chart={chart}
+            dataset={dataset}
+            expanded={expanded}
+            fillContainer={fillContainer}
+          />
         )
       }
     </ChartCard>

@@ -2,6 +2,8 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 @import "tw-shimmer";
+@import "react-grid-layout/css/styles.css";
+@import "react-resizable/css/styles.css";
 
 @theme inline {
   --color-background: var(--background);
@@ -137,64 +139,6 @@
     @apply right-0 border-r-0;
   }
 
-  .explorer-page {
-    @apply mx-auto max-w-7xl px-4 py-8 sm:px-8 lg:py-12;
-  }
-
-  .explorer-heading {
-    @apply mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-border pb-5;
-  }
-
-  .page-title {
-    @apply font-heading text-3xl font-semibold tracking-tight text-foreground sm:text-4xl;
-  }
-
-  .explorer-grid {
-    @apply grid items-start gap-6 lg:grid-cols-[13.5rem_minmax(0,1fr)] lg:gap-8;
-  }
-
-  .explorer-filters {
-    @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2.5 lg:sticky lg:top-20 lg:grid-cols-1 lg:rounded-xl lg:border lg:border-border lg:bg-card lg:p-3.5 lg:shadow-xs;
-  }
-
-  .explorer-control {
-    @apply h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground shadow-2xs transition-colors focus:border-primary focus:outline-none;
-  }
-
-  .explorer-table {
-    @apply overflow-x-auto rounded-xl border border-border bg-card shadow-xs;
-  }
-
-  .explorer-table thead tr {
-    @apply bg-secondary/75 text-muted-foreground;
-  }
-
-  .explorer-table tbody tr:hover,
-  .explorer-table tbody tr:focus-within {
-    @apply bg-accent/60;
-  }
-
-  .detail-heading {
-    @apply mt-3 mb-6 rounded-2xl border border-border bg-card p-5 shadow-xs sm:p-7;
-  }
-
-  .stat-strip {
-    @apply mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-xs sm:grid-cols-3 xl:grid-cols-6;
-  }
-
-  .fixture {
-    @apply rounded-xl border border-border bg-card p-4 shadow-2xs hover:border-primary/40 hover:shadow-sm;
-  }
-
-  .fixture-heading {
-    @apply border-transparent bg-[#0b2522] text-white;
-    background-image: radial-gradient(circle at 80% 20%, rgb(20 184 166 / 22%), transparent 55%);
-  }
-
-  .fixture-heading .page-title {
-    @apply grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center text-center text-2xl text-white wrap-break-word sm:text-4xl;
-  }
-
   @media (width >= 64rem) {
     .chat-start {
       grid-template-columns: 1fr 1fr;
@@ -214,26 +158,6 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .fixture {
-      transition: border-color 160ms ease, box-shadow 160ms ease, translate 160ms ease, scale 120ms ease;
-    }
-
-    .fixture:is(:hover, :focus-visible) {
-      translate: 0 -2px;
-    }
-
-    .fixture:active {
-      scale: 0.992;
-    }
-
-    .explorer-table tbody tr {
-      transition: background-color 140ms ease;
-    }
-
-    .explorer-control {
-      transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
-    }
-
     .chat-message-in {
       animation: chat-message-enter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
@@ -256,6 +180,14 @@
 
     .chart-card-in {
       animation: chat-message-enter 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .dashboard-item-in {
+      animation: dashboard-item-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .dashboard-canvas-in {
+      animation: chat-message-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
     .chart-skeleton-bar {
@@ -355,6 +287,17 @@
   to { opacity: 1; }
 }
 
+@keyframes dashboard-item-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 @keyframes chart-skeleton-pulse {
   0%, 100% {
     opacity: 0.45;
@@ -375,4 +318,29 @@
     opacity: 1;
     transform: scale(1);
   }
+}
+
+.react-grid-layout .react-grid-item {
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), width 180ms cubic-bezier(0.22, 1, 0.36, 1), height 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.react-grid-layout .react-grid-item.resizing,
+.react-grid-layout .react-grid-item.react-draggable-dragging {
+  transition: none !important;
+  z-index: 30;
+}
+
+.react-grid-layout .react-grid-item.react-grid-placeholder {
+  background: transparent !important;
+  border: none !important;
+  opacity: 0 !important;
+  z-index: 1;
+}
+
+.react-grid-layout .react-grid-item > .react-resizable-handle {
+  background-image: none !important;
+}
+
+.react-grid-layout .react-grid-item > .react-resizable-handle::after {
+  display: none !important;
 }
