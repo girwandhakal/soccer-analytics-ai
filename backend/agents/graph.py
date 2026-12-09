@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from backend.agents.cost import TokenCostTracker, estimate_cost_usd
 from backend.agents.state import AnalystState
+from backend.api.visuals import build_visual_payload
 from backend.sql.executor import execute_readonly_sql
 from backend.sql.schema_context import build_schema_context
 from backend.sql.validator import SQLValidationError
@@ -73,6 +74,14 @@ def _format_history(history: list[dict[str, str]]) -> str:
     return "\n".join(f"Turn {i + 1} | {h['role']}: {h['content']}" for i, h in enumerate(history))
 
 
+def _append_step(
+    state: AnalystState, step: str, label: str, detail: str
+) -> list[dict[str, Any]]:
+    steps = list(state.get("reasoning_steps", []))
+    steps.append({"step": step, "label": label, "detail": detail})
+    return steps
+
+
 def _resolve_model_name(llm: Any) -> str:
     return str(
         getattr(llm, "model_name", None)
@@ -125,10 +134,19 @@ def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
             SELECT turn_index, user_message, answer_markdown, resolved_entities, effective_filters
             FROM ai.conversation_turns
             WHERE conversation_id = %s
+              AND turn_state = 'completed'
             ORDER BY turn_index ASC;
             """,
             (conv_id,),
         ).fetchall()
+        max_index_row = conn.execute(
+            """
+            SELECT COALESCE(MAX(turn_index), 0)
+            FROM ai.conversation_turns
+            WHERE conversation_id = %s AND turn_id <> %s;
+            """,
+            (conv_id, turn_id),
+        ).fetchone()
         conn.commit()
 
     history: list[dict[str, str]] = []
@@ -145,7 +163,7 @@ def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         if isinstance(filters_json, dict) and filters_json:
             prior_filters = dict(filters_json)
 
-    next_index = (rows[-1][0] + 1) if rows else 1
+    next_index = state.get("turn_index") or ((int(max_index_row[0]) if max_index_row else 0) + 1)
     return {
         "conversation_id": conv_id,
         "turn_id": turn_id,
@@ -160,6 +178,9 @@ def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
         "query_rows": [],
         "query_truncated": False,
         "clarification_message": None,
+        "reasoning_steps": [],
+        "datasets": [],
+        "charts": [],
         "input_tokens": 0,
         "cached_tokens": 0,
         "output_tokens": 0,
@@ -198,6 +219,12 @@ def _plan_and_resolve(
             "intent": "unanswerable",
             "status": "unanswerable",
             "effective_filters": filters,
+            "reasoning_steps": _append_step(
+                state,
+                "plan_and_resolve",
+                "Scope check",
+                plan.reason or "Out of 2022 World Cup dataset scope.",
+            ),
             "answer_markdown": plan.reason
             or "This question is outside the scope of the 2022 FIFA World Cup analytics dataset.",
         }
@@ -232,6 +259,16 @@ def _plan_and_resolve(
 
     resolved = {"players": players_out, "teams": teams_out}
 
+    entity_summary = ", ".join(
+        [*(p["player_name"] for p in players_out), *(t["team_name"] for t in teams_out)]
+    )
+    steps = _append_step(
+        state,
+        "plan_and_resolve",
+        "Resolve entities & filters",
+        f"Entities: {entity_summary or 'none'} | Stage: {filters.get('stage', 'all')}",
+    )
+
     if ambiguous_lines:
         msg = "Please clarify which entity you mean:\n- " + "\n- ".join(ambiguous_lines)
         return {
@@ -240,6 +277,7 @@ def _plan_and_resolve(
             "status": "clarification",
             "resolved_entities": resolved,
             "effective_filters": filters,
+            "reasoning_steps": steps,
             "clarification_message": msg,
             "answer_markdown": msg,
         }
@@ -254,6 +292,7 @@ def _plan_and_resolve(
             "status": "unanswerable",
             "resolved_entities": resolved,
             "effective_filters": filters,
+            "reasoning_steps": steps,
             "answer_markdown": msg,
         }
 
@@ -262,6 +301,7 @@ def _plan_and_resolve(
         "intent": "quantitative_sql",
         "resolved_entities": resolved,
         "effective_filters": filters,
+        "reasoning_steps": steps,
     }
 
 
@@ -292,24 +332,45 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"User Question: {state['user_message']}"
     )
     candidate, usage_updates = _invoke_tracked(sql_llm, prompt, _resolve_model_name(llm), state)
-    return {**usage_updates, "generated_sql": candidate.sql}
+    steps = _append_step(
+        state,
+        "generate_sql",
+        "SQL repair" if state.get("sql_error") else "Generate SQL",
+        candidate.reasoning,
+    )
+    return {**usage_updates, "generated_sql": candidate.sql, "reasoning_steps": steps}
 
 
 def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     sql_text = state.get("generated_sql") or ""
     try:
         result = execute_readonly_sql(sql_text, dsn=dsn)
+        steps = _append_step(
+            state,
+            "execute_sql",
+            "Execute read-only SQL",
+            f"Returned {result.row_count} row(s)"
+            + (" (truncated at 100)" if result.truncated else ""),
+        )
         return {
             "generated_sql": result.sql,
             "query_columns": result.columns,
             "query_rows": result.rows,
             "query_truncated": result.truncated,
             "sql_error": None,
+            "reasoning_steps": steps,
         }
     except (SQLValidationError, psycopg.Error) as exc:
+        steps = _append_step(
+            state,
+            "execute_sql",
+            "SQL validation/execution failed",
+            str(exc),
+        )
         return {
             "sql_error": str(exc),
             "repair_attempts": int(state.get("repair_attempts", 0)) + 1,
+            "reasoning_steps": steps,
         }
 
 
@@ -345,27 +406,71 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
         content = "".join(
             part.get("text", "") if isinstance(part, dict) else str(part) for part in content
         )
+    datasets, charts = build_visual_payload(
+        list(state.get("query_columns", [])),
+        list(rows),
+        title=state["user_message"][:80],
+        generated_sql=state.get("generated_sql"),
+        truncated=bool(state.get("query_truncated")),
+    )
+    steps = _append_step(
+        state,
+        "synthesize_answer",
+        "Synthesize answer & visuals",
+        f"{len(charts)} visual(s), {len(rows)} row(s)",
+    )
     return {
         **usage_updates,
         "status": "answered",
         "answer_markdown": str(content).strip(),
+        "reasoning_steps": steps,
+        "datasets": [ds.model_dump() for ds in datasets],
+        "charts": [ch.model_dump() for ch in charts],
     }
 
 
 def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     with psycopg.connect(resolve_dsn(dsn)) as conn:
+        # Upsert lets pre-reserved API in_flight rows transition atomically to completed.
         conn.execute(
             """
             INSERT INTO ai.conversation_turns (
-                turn_id, conversation_id, turn_index, user_message, status,
-                resolved_entities, effective_filters, generated_sql, result_rows,
-                answer_markdown, error_message, model_name, input_tokens,
-                cached_tokens, output_tokens, reasoning_tokens, estimated_cost_usd
-            ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+                turn_id, conversation_id, client_turn_id, turn_index, user_message,
+                status, turn_state, resolved_entities, effective_filters, generated_sql,
+                result_rows, answer_markdown, error_message, model_name, input_tokens,
+                cached_tokens, output_tokens, reasoning_tokens, estimated_cost_usd,
+                reasoning_steps, datasets, charts, updated_at
+            ) VALUES (
+                %s, %s, %s, %s, %s,
+                %s, 'completed', %s, %s, %s,
+                %s, %s, %s, %s, %s,
+                %s, %s, %s, %s,
+                %s, %s, %s, now()
+            )
+            ON CONFLICT (turn_id) DO UPDATE SET
+                status = EXCLUDED.status,
+                turn_state = 'completed',
+                resolved_entities = EXCLUDED.resolved_entities,
+                effective_filters = EXCLUDED.effective_filters,
+                generated_sql = EXCLUDED.generated_sql,
+                result_rows = EXCLUDED.result_rows,
+                answer_markdown = EXCLUDED.answer_markdown,
+                error_message = EXCLUDED.error_message,
+                model_name = EXCLUDED.model_name,
+                input_tokens = EXCLUDED.input_tokens,
+                cached_tokens = EXCLUDED.cached_tokens,
+                output_tokens = EXCLUDED.output_tokens,
+                reasoning_tokens = EXCLUDED.reasoning_tokens,
+                estimated_cost_usd = EXCLUDED.estimated_cost_usd,
+                reasoning_steps = EXCLUDED.reasoning_steps,
+                datasets = EXCLUDED.datasets,
+                charts = EXCLUDED.charts,
+                updated_at = now();
             """,
             (
                 state["turn_id"],
                 state["conversation_id"],
+                state.get("client_turn_id"),
                 state["turn_index"],
                 state["user_message"],
                 state["status"],
@@ -381,6 +486,9 @@ def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
                 int(state.get("output_tokens", 0)),
                 int(state.get("reasoning_tokens", 0)),
                 float(state.get("estimated_cost_usd", 0.0)),
+                Jsonb(state.get("reasoning_steps") or []),
+                Jsonb(state.get("datasets") or []),
+                Jsonb(state.get("charts") or []),
             ),
         )
         conn.execute(

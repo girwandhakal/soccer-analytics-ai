@@ -1,0 +1,394 @@
+export type ChartType =
+  | "table"
+  | "bar_chart"
+  | "radar_chart"
+  | "scatter_plot"
+  | "timeline";
+
+export type JsonScalar = string | number | boolean | null;
+
+export type DatasetColumn = {
+  key: string;
+  label: string;
+  type: "string" | "number" | "integer" | "boolean" | "date";
+  unit?: string | null;
+};
+
+export type DatasetSpec = {
+  id: string;
+  title: string;
+  columns: DatasetColumn[];
+  rows: Record<string, JsonScalar>[];
+  provenance: {
+    competition_id: number;
+    season_id: number;
+    metric_catalog_version: string;
+    generated_sql?: string | null;
+    truncated: boolean;
+  };
+};
+
+export type ChartSpec = {
+  id: string;
+  type: ChartType;
+  title: string;
+  subtitle?: string | null;
+  data_source: string;
+  x_key?: string | null;
+  y_key?: string | null;
+  series_keys?: string[];
+  category_key?: string | null;
+  value_keys?: string[];
+  label_key?: string | null;
+};
+
+export interface ReasoningStep {
+  step: string;
+  label: string;
+  detail: string;
+  elapsed_ms?: number | null;
+}
+
+export interface TurnResponsePayload {
+  turn_id: string;
+  client_turn_id?: string | null;
+  conversation_id: string;
+  turn_index: number;
+  user_message: string;
+  status: "answered" | "partial" | "clarification" | "unanswerable" | "error";
+  answer_markdown: string;
+  resolved_entities: Record<string, unknown>;
+  effective_filters: Record<string, unknown>;
+  generated_sql?: string | null;
+  reasoning_steps: ReasoningStep[];
+  datasets: DatasetSpec[];
+  charts: ChartSpec[];
+  usage: {
+    model_name?: string | null;
+    input_tokens: number;
+    cached_tokens: number;
+    output_tokens: number;
+    reasoning_tokens: number;
+    estimated_cost_usd: number;
+  };
+  replayed: boolean;
+  created_at?: string | null;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface PlayerSeasonRow {
+  player_id: number;
+  player_name: string;
+  team_id: number;
+  team_name: string;
+  role_bucket: string | null;
+  matches_played: number;
+  minutes_played: number;
+  goals: number;
+  assists: number;
+  shots: number;
+  shots_on_target: number;
+  np_goals: number;
+  xg: number;
+  npxg: number;
+  xa: number;
+  key_passes: number;
+  goals_minus_xg: number;
+  passes_completed: number;
+  pass_attempts: number;
+  pass_completion_pct: number | null;
+  progressive_passes: number;
+  pressures: number;
+  tackles_interceptions: number;
+  yellow_cards: number;
+  red_cards: number;
+  goals_per90: number | null;
+  assists_per90: number | null;
+  xg_per90: number | null;
+  npxg_per90: number | null;
+  xa_per90: number | null;
+  progressive_passes_per90: number | null;
+  xg_per90_pct_rank: number | null;
+  npxg_per90_pct_rank: number | null;
+  xa_per90_pct_rank: number | null;
+  progressive_passes_per90_pct_rank: number | null;
+  tackles_interceptions_per90_pct_rank: number | null;
+}
+
+export interface PlayerDetail {
+  player: {
+    player_id: number;
+    player_name: string;
+    player_nickname: string | null;
+    country_name: string | null;
+  };
+  season_stats: PlayerSeasonRow[];
+  matches: Array<
+    Record<string, unknown> & {
+      match_id: number;
+      match_date: string;
+      stage_name: string;
+      team_name: string;
+      home_team_name: string;
+      away_team_name: string;
+      home_score: number;
+      away_score: number;
+      minutes_played: number;
+      goals: number;
+      assists: number;
+      shots: number;
+      xg: number;
+      key_passes: number;
+      progressive_passes: number;
+    }
+  >;
+}
+
+export interface TeamSeasonRow {
+  team_id: number;
+  team_name: string;
+  matches_played: number;
+  wins: number;
+  draws: number;
+  losses: number;
+  goals_for: number;
+  goals_against: number;
+  goal_diff: number;
+  shots: number;
+  shots_on_target: number;
+  xg: number;
+  npxg: number;
+  goals_minus_xg: number;
+  passes_completed: number;
+  pass_attempts: number;
+  pass_completion_pct: number | null;
+  progressive_passes: number;
+  avg_possession_share: number | null;
+  pressures: number;
+  tackles_interceptions: number;
+  yellow_cards: number;
+  red_cards: number;
+}
+
+export interface TeamDetail {
+  team: TeamSeasonRow & { country_name: string | null };
+  matches: Array<{
+    match_id: number;
+    match_date: string;
+    stage_name: string;
+    side: "home" | "away";
+    opponent_team_id: number;
+    opponent_team_name: string;
+    goals_for: number;
+    goals_against: number;
+    xg: number;
+    shots: number;
+    possession_events_share: number | null;
+    pass_completion_pct: number | null;
+  }>;
+  squad: PlayerSeasonRow[];
+}
+
+export interface MatchListRow {
+  match_id: number;
+  stage_name: string;
+  match_week: number;
+  match_date: string;
+  kick_off: string | null;
+  home_team_id: number;
+  home_team_name: string;
+  away_team_id: number;
+  away_team_name: string;
+  home_score: number;
+  away_score: number;
+  stadium_name: string | null;
+  referee_name: string | null;
+  home_xg: number | null;
+  away_xg: number | null;
+}
+
+export interface MatchDetail {
+  match: MatchListRow & { stadium_country: string | null };
+  team_stats: Array<{
+    team_id: number;
+    team_name: string;
+    side: "home" | "away";
+    goals_for: number;
+    shots: number;
+    shots_on_target: number;
+    xg: number;
+    npxg: number;
+    passes_completed: number;
+    pass_attempts: number;
+    pass_completion_pct: number | null;
+    progressive_passes: number;
+    possession_events_share: number | null;
+    pressures: number;
+    tackles_interceptions: number;
+    yellow_cards: number;
+    red_cards: number;
+  }>;
+  lineups: Array<{
+    team_id: number;
+    team_name: string;
+    player_id: number;
+    player_name: string;
+    jersey_number: number;
+    role_bucket: string | null;
+    minutes_played: number;
+    goals: number;
+    assists: number;
+    shots: number;
+    xg: number;
+    key_passes: number;
+    progressive_passes: number;
+  }>;
+  shots: Array<{
+    event_id: string;
+    team_id: number;
+    team_name: string;
+    player_id: number;
+    player_name: string;
+    period: number;
+    minute: number;
+    second: number;
+    statsbomb_xg: number;
+    outcome_name: string;
+    shot_type_name: string;
+    body_part_name: string | null;
+    is_goal: boolean;
+  }>;
+}
+
+export interface MatchEventRow {
+  event_id: string;
+  event_index: number;
+  period: number;
+  minute: number;
+  second: number;
+  type_name: string;
+  team_id: number;
+  team_name: string;
+  player_id: number | null;
+  player_name: string | null;
+  position_name: string | null;
+}
+
+export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const body = (await res.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // Ignore JSON parse failure on non-JSON error responses.
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export async function createConversation(): Promise<{ conversation_id: string }> {
+  return apiFetch<{ conversation_id: string }>("/api/v1/conversations", {
+    method: "POST",
+    body: JSON.stringify({ competition_id: 43, season_id: 106 }),
+  });
+}
+
+export interface SSEProgressEvent {
+  node: string;
+  label: string;
+  detail: string;
+  elapsed_ms: number;
+  generated_sql?: string | null;
+  status?: string | null;
+}
+
+export type TurnStreamEvent =
+  | { event: "turn_started"; data: { turn_id: string } }
+  | { event: "progress"; data: SSEProgressEvent }
+  | { event: "response"; data: TurnResponsePayload };
+
+export async function* streamConversationTurn(
+  conversationId: string,
+  clientTurnId: string,
+  message: string,
+  signal?: AbortSignal,
+): AsyncGenerator<TurnStreamEvent> {
+  const res = await fetch(`/api/v1/conversations/${conversationId}/turns`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_turn_id: clientTurnId, message }),
+    signal,
+  });
+
+  if (!res.ok || !res.body) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const errBody = (await res.json()) as { detail?: string };
+      if (errBody.detail) detail = errBody.detail;
+    } catch {
+      // Ignore parse failure.
+    }
+    throw new Error(detail);
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let receivedResponse = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split("\n\n");
+      buffer = blocks.pop() ?? "";
+
+      for (const block of blocks) {
+        if (!block.trim()) continue;
+        let eventName = "message";
+        const dataLines: string[] = [];
+        for (const line of block.split("\n")) {
+          if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+          } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trim());
+          }
+        }
+        if (!dataLines.length) continue;
+        const parsed = JSON.parse(dataLines.join("\n"));
+        if (eventName === "turn_started") {
+          yield { event: "turn_started", data: parsed as { turn_id: string } };
+        } else if (eventName === "progress") {
+          yield { event: "progress", data: parsed as SSEProgressEvent };
+        } else if (eventName === "response") {
+          receivedResponse = true;
+          yield { event: "response", data: parsed as TurnResponsePayload };
+        } else if (eventName === "error") {
+          throw new Error(parsed.message ?? "Turn execution failed");
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (!receivedResponse) {
+    throw new Error("Stream ended before a response event arrived.");
+  }
+}

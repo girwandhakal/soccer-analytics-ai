@@ -1,0 +1,125 @@
+"""Pydantic request, response, SSE, dataset, and chart schemas for FastAPI."""
+
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field, field_validator
+
+
+ChartType = Literal["table", "bar_chart", "radar_chart", "scatter_plot", "timeline"]
+ColumnType = Literal["string", "number", "integer", "boolean", "date"]
+TurnStatus = Literal["answered", "partial", "clarification", "unanswerable", "error"]
+
+
+class DatasetColumn(BaseModel):
+    key: str
+    label: str
+    type: ColumnType
+    unit: str | None = None
+
+
+class DatasetProvenance(BaseModel):
+    competition_id: int = 43
+    season_id: int = 106
+    metric_catalog_version: str = "v1.0.0"
+    generated_sql: str | None = None
+    truncated: bool = False
+
+
+class DatasetSpec(BaseModel):
+    id: str
+    title: str
+    columns: list[DatasetColumn]
+    rows: list[dict[str, Any]]
+    provenance: DatasetProvenance = Field(default_factory=DatasetProvenance)
+
+
+class ChartSpec(BaseModel):
+    id: str
+    type: ChartType
+    title: str
+    subtitle: str | None = None
+    data_source: str
+    x_key: str | None = None
+    y_key: str | None = None
+    series_keys: list[str] = Field(default_factory=list)
+    category_key: str | None = None
+    value_keys: list[str] = Field(default_factory=list)
+    label_key: str | None = None
+
+
+class ReasoningStep(BaseModel):
+    step: str
+    label: str
+    detail: str
+    elapsed_ms: int | None = None
+
+
+class TurnUsage(BaseModel):
+    model_name: str | None = None
+    input_tokens: int = 0
+    cached_tokens: int = 0
+    output_tokens: int = 0
+    reasoning_tokens: int = 0
+    estimated_cost_usd: float = 0.0
+
+
+class CreateConversationRequest(BaseModel):
+    competition_id: int = 43
+    season_id: int = 106
+
+
+class CreateConversationResponse(BaseModel):
+    conversation_id: str
+    competition_id: int
+    season_id: int
+    created_at: str
+
+
+class TurnRequest(BaseModel):
+    client_turn_id: UUID
+    message: str = Field(..., min_length=1, max_length=4000)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("message")
+    @classmethod
+    def _strip_message(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("message must not be blank.")
+        return stripped
+
+
+class TurnResponsePayload(BaseModel):
+    turn_id: str
+    client_turn_id: str | None = None
+    conversation_id: str
+    turn_index: int
+    user_message: str
+    status: TurnStatus
+    answer_markdown: str
+    resolved_entities: dict[str, Any] = Field(default_factory=dict)
+    effective_filters: dict[str, Any] = Field(default_factory=dict)
+    generated_sql: str | None = None
+    reasoning_steps: list[ReasoningStep] = Field(default_factory=list)
+    datasets: list[DatasetSpec] = Field(default_factory=list)
+    charts: list[ChartSpec] = Field(default_factory=list)
+    usage: TurnUsage = Field(default_factory=TurnUsage)
+    replayed: bool = False
+    created_at: str | None = None
+
+
+class ConversationDetailResponse(BaseModel):
+    conversation_id: str
+    competition_id: int
+    season_id: int
+    created_at: str
+    updated_at: str
+    turns: list[TurnResponsePayload] = Field(default_factory=list)
+
+
+class PaginatedResponse(BaseModel):
+    items: list[dict[str, Any]]
+    total: int
+    limit: int
+    offset: int
