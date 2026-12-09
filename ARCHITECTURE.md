@@ -17,7 +17,7 @@ The proposed relation names, endpoint paths, and response fields are starting co
 
 ## 1. Scope and user experience
 
-The platform is a local-first soccer analytics website for the 64 matches and 32 national teams of the 2022 FIFA World Cup. It combines natural-language analysis with interactive explorers backed by the same data and metric definitions. The tournament is a completed historical dataset and ingestion is an explicit batch operation. The core application runs on one computer without paid inference APIs, subject to available RAM, GPU memory, and disk space.
+The platform is a local-first soccer analytics website for the 64 matches and 32 national teams of the 2022 FIFA World Cup. It combines natural-language analysis with interactive explorers backed by the same data and metric definitions. The tournament is a completed historical dataset and ingestion is an explicit batch operation. The data, database, and application stack run locally on one computer, using the OpenAI API (`gpt-5-mini`, eligible for complimentary daily tokens under data sharing) for LLM inference.
 
 | Area | Capabilities |
 | --- | --- |
@@ -41,7 +41,7 @@ flowchart LR
     Graph --> Gateway[Inference gateway]
     RAG --> Gateway
     Analytics --> Gateway
-    Gateway --> Ollama[Ollama and Qwen]
+    Gateway --> OpenAI[OpenAI API · gpt-5-mini]
     Gateway --> Text[BentoML text models]
     Gateway --> ML[FastAPI xG service]
     Gateway --> Cache[(Valkey)]
@@ -129,7 +129,7 @@ flowchart TD
 
 Graph state carries `turn_id`, recent `messages`, resolved `entities`, effective `filters`, `intent`, planned tools, retrieved schema and document IDs, SQL candidates, query results, typed tool results, chart specifications, evidence references, errors, and remaining execution budgets. Persist the user turn, effective context, and validated final response in PostgreSQL. Keep intermediate rows and execution state scoped to the turn, with diagnostics in traces. On a follow-up such as “Now show only their knockout-stage performances,” carry forward the stored player IDs and comparison metrics and apply the new stage filter. Return candidates when a name or match is ambiguous and the choice would change the result.
 
-One turn can use several routes. Independent tool calls may run concurrently within the local inference and database limits. Calls with dependencies run after their inputs are validated. Limit graph iterations, repair attempts, and elapsed time. When a route fails, return supported findings with an explicit coverage note. Distinguish a valid empty result from a failed query, unavailable source, and an unresolved question.
+One turn can use several routes. Independent tool calls may run concurrently within the inference and database limits. Calls with dependencies run after their inputs are validated. Limit graph iterations, repair attempts, and elapsed time. When a route fails, return supported findings with an explicit coverage note. Distinguish a valid empty result from a failed query, unavailable source, and an unresolved question.
 
 ### End-to-end examples
 
@@ -146,7 +146,7 @@ One turn can use several routes. Independent tool calls may run concurrently wit
 
 1. Resolve player, team, and tournament references to canonical IDs. Build the effective stage, period, position, and minutes filters from the current turn and session context.
 2. Retrieve relevant approved relations, their grain and join keys, metric definitions, and validated examples. Include edition scope and the required output columns in the generation prompt.
-3. Have Qwen return a PostgreSQL candidate and typed bind values for resolved user inputs. Parse the entire candidate with SQLGlot and require a single read-only query. Check nested queries and CTEs as well as the outer statement. Enforce approved relations and functions, reject write-capable nodes and locking clauses, and use bound parameters for data values.
+3. Have the LLM (`gpt-5-mini`) return a PostgreSQL candidate and typed bind values for resolved user inputs. Parse the entire candidate with SQLGlot and require a single read-only query. Check nested queries and CTEs as well as the outer statement. Enforce approved relations and functions, reject write-capable nodes and locking clauses, and use bound parameters for data values.
 4. Execute inside a read-only transaction with a dedicated role that has narrow grants and a controlled search path. Enforce statement and turn deadlines, row and response-size limits, and deterministic ordering for ranked results. Report truncation explicitly.
 5. Verify the returned schema, expected grain, filter scope, and applicable metric invariants. Preserve result metadata with the normalized question, metric version, dataset revision, and query result ID.
 6. Permit a bounded correction attempt for eligible parse, binding, or result-shape failures. Give the model sanitized diagnostics and validate the replacement through the same gate. Fall back to clarification, a partial answer, or an unavailable result when execution cannot yield adequate evidence.
@@ -217,19 +217,19 @@ Use a closed chart type registry for tables, bars, radar charts, scatter plots, 
 
 | Model | Serving path | Use |
 | --- | --- | --- |
-| Qwen 8B–9B, 4-bit | Ollama | Intent routing, SQL generation, and response synthesis. Select and pin the exact model and quantization after local quality and resource measurements. |
+| `gpt-5-mini` | OpenAI API | Intent routing, SQL generation, and response synthesis. Pin the exact model snapshot; eligible for complimentary daily tokens under OpenAI API data sharing. |
 | BGE-small | Sentence Transformers behind BentoML | Offline corpus embedding and online query embedding. |
 | BGE-reranker | BentoML | Online scoring of shortlisted knowledge passages. |
 | Player similarity | Offline feature build and online pgvector search | Playing-style comparisons scoped to eligible players. |
 | XGBoost | Dedicated FastAPI inference service, with batch use of the same artifact | Experimental shot-level xG predictions. |
 
-The backend inference gateway owns typed model requests, model routing, per-service deadlines, concurrency limits, and request tracking. Batch offline embedding and feature jobs. Use bounded online batching where benchmarks justify it. Include the model, prompt or feature schema version, and applicable corpus revision in cache keys. Track model artifacts, parameters, and evaluation results in MLflow. Run the initial analyst with Ollama and add the independent text and xG services as their features are introduced.
+The backend inference gateway owns typed model requests, model routing, per-service deadlines, concurrency limits, and request tracking. Batch offline embedding and feature jobs. Use bounded online batching where benchmarks justify it. Include the model, prompt or feature schema version, and applicable corpus revision in cache keys. Track model artifacts, parameters, and evaluation results in MLflow. Run the initial analyst with the OpenAI API and add the independent text and xG services as their features are introduced.
 
 The analytics product uses provider xG for historical analysis. Treat XGBoost as an experimental estimate with its own provenance. Train on additional permitted historical shot data for a credible evaluation, reserve entire matches for validation and testing, and use only features available before the shot outcome. Measure calibration and probability error on held-out matches. The 64-match tournament serves as the application dataset and can be used as a held-out evaluation slice when the training data permits. General-purpose match outcome prediction is outside the initial scope.
 
 ## 11. Local operation and observability
 
-Start PostgreSQL with pgvector and persistent storage, apply migrations, publish the validated tournament dataset, and start Ollama, FastAPI, and Next.js. Start Valkey and the additional serving and observability components through Compose as their features are enabled. Ollama may run on the host for local hardware acceleration. Keep internal data stores and inference endpoints private to the host or Compose network. Pin runtime dependencies, source revisions, and model artifacts per reproducible run.
+Start PostgreSQL with pgvector and persistent storage, apply migrations, publish the validated tournament dataset, configure `OPENAI_API_KEY`, and start FastAPI and Next.js. Start Valkey and the additional serving and observability components through Compose as their features are enabled. Keep internal data stores private to the host or Compose network. Pin runtime dependencies, source revisions, and model artifacts per reproducible run.
 
 Collect structured logs keyed by request, conversation turn, and trace IDs. Use Langfuse to inspect graph routing, retrieval, prompts, model calls, SQL validation, retries, and final evidence. Use Prometheus and Grafana to track API and tool latency, time to first stream event, end-to-end response time, model token throughput, SQL timeout and rejection rates, retrieval and cache behavior, and resource utilization. Keep metric labels low-cardinality and avoid storing credentials or raw user content in logs and metrics by default.
 
@@ -280,7 +280,7 @@ The ingestion job accepts a configured source directory and can read the existin
 | Phase | Deliverable and completion condition |
 | --- | --- |
 | 1. Data foundation | Import the pinned edition, publish tested `core` and `analytics` relations, and independently reconcile representative player and team statistics. The first import can use Python and Pandas. |
-| 2. Conversational SQL analyst | Run Ollama and LangGraph with full approved schema context, bounded SQL repair, validated read-only execution, and persisted conversational filters. Pass reference SQL and rejection cases. |
+| 2. Conversational SQL analyst | Run LangGraph with the OpenAI API (`gpt-5-mini`), full approved schema context, bounded SQL repair, validated read-only execution, and persisted conversational filters. Pass reference SQL and rejection cases. |
 | 3. Website and visual responses | Deliver chat and player, team, and match explorers. Verify the REST and SSE paths with validated tables and charts. |
 | 4. Retrieval | Add schema embeddings and a curated tactical corpus, hybrid search, reranking, and citation checks. Benchmark against the simpler retrieval baselines. |
 | 5. Specialized tools | Deliver shot maps, passing networks, comparisons, percentiles, and playing-style similarity. Verify representative outputs against match events and cohort fixtures. |
