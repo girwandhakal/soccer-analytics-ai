@@ -85,6 +85,28 @@ class TestApiChatSSE(unittest.TestCase):
                 conn.execute("DELETE FROM ai.conversations WHERE conversation_id = %s;", (conv_id,))
             conn.commit()
 
+    def test_conversation_history_lists_recent_chats_and_deletes_them(self) -> None:
+        with TestClient(create_app(graph=object())) as client:
+            first = client.post("/api/v1/conversations").json()["conversation_id"]
+            second = client.post("/api/v1/conversations").json()["conversation_id"]
+            self.created_conversations.extend([first, second])
+            with psycopg.connect(resolve_dsn()) as conn:
+                conn.execute(
+                    "UPDATE ai.conversations SET updated_at = now() + interval '1 minute' "
+                    "WHERE conversation_id = %s",
+                    (first,),
+                )
+
+            response = client.get("/api/v1/conversations")
+            self.assertEqual(response.status_code, 200)
+            chats = [chat for chat in response.json() if chat["conversation_id"] in (first, second)]
+            self.assertEqual([chat["conversation_id"] for chat in chats], [first, second])
+            self.assertEqual(chats[0]["title"], "New Chat")
+            self.assertEqual(chats[0]["turn_count"], 0)
+            self.assertEqual(client.delete(f"/api/v1/conversations/{first}").status_code, 204)
+            self.assertEqual(client.get(f"/api/v1/conversations/{first}").status_code, 404)
+            self.assertEqual(client.delete(f"/api/v1/conversations/{first}").status_code, 404)
+
     def test_sse_turn_streaming_visuals_and_idempotency(self) -> None:
         fake_llm = _FakeLLM(
             plans=[

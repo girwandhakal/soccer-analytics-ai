@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CircleDot } from "lucide-react";
 import { AnalystChat } from "@/components/chat/analyst-chat";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
 import { NavPills, type WorkspaceView } from "@/components/site-nav";
@@ -37,30 +36,11 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
       <div
         aria-hidden={view !== "chat"}
         className={cn(
-          "absolute inset-0 flex flex-col motion-safe:transition-opacity motion-safe:duration-200",
+          "absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200",
           view === "chat" ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0",
         )}
       >
-        <header className="flex h-14 shrink-0 items-center pl-3 pr-3 sm:pr-5">
-          <button
-            type="button"
-            onClick={() => switchView("chat")}
-            className="group flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm"
-          >
-            <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
-              <CircleDot
-                aria-hidden="true"
-                className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45"
-              />
-            </span>
-            <span>
-              World Cup <span className="font-medium text-muted-foreground">2022</span>
-            </span>
-          </button>
-        </header>
-        <div className="min-h-0 flex-1">
-          <AnalystChat />
-        </div>
+        <AnalystChat />
       </div>
 
       <div

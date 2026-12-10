@@ -356,39 +356,42 @@ export function DashboardView({
       <aside
         aria-label="Dashboards"
         className={cn(
-          "flex shrink-0 flex-col overflow-hidden border-r border-border bg-card/80 motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
-          sidebarOpen ? "w-64" : "w-12",
+          "flex shrink-0 flex-col border-r motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+          sidebarOpen
+            ? "w-64 border-border bg-card/80"
+            : "w-12 border-transparent bg-transparent",
         )}
       >
-        {sidebarOpen ? (
-          <>
-            <div className="flex h-14 w-64 items-center justify-between gap-2 px-3">
-              <button
-                type="button"
-                onClick={onNavigateChat}
-                className="group flex min-w-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm"
-              >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
-                  <CircleDot
-                    aria-hidden="true"
-                    className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45"
-                  />
-                </span>
-                <span className="truncate">
-                  World Cup <span className="font-medium text-muted-foreground">2022</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(false)}
-                aria-label="Collapse sidebar"
-                className="shrink-0 rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
-              >
-                <PanelLeftClose className="size-4" />
-              </button>
-            </div>
+        <div className="flex h-14 items-center justify-between gap-2 px-3">
+          <button
+            type="button"
+            onClick={onNavigateChat}
+            className="group flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm"
+          >
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
+              <CircleDot
+                aria-hidden="true"
+                className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45"
+              />
+            </span>
+            <span className={cn("whitespace-nowrap", !sidebarOpen && "sr-only")}>
+              World Cup <span className="font-medium text-muted-foreground">2022</span>
+            </span>
+          </button>
+          {sidebarOpen && (
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              aria-label="Collapse sidebar"
+              className="shrink-0 rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
+            >
+              <PanelLeftClose className="size-4" />
+            </button>
+          )}
+        </div>
 
-            <nav className="w-64 flex-1 space-y-1 overflow-y-auto px-2 pb-2" aria-label="Saved dashboards">
+        {sidebarOpen ? (
+          <nav className="w-64 flex-1 space-y-1 overflow-y-auto px-2 pb-2" aria-label="Saved dashboards">
               <button
                 type="button"
                 disabled={busy}
@@ -452,24 +455,9 @@ export function DashboardView({
                   );
                 })
               )}
-            </nav>
-          </>
+          </nav>
         ) : (
           <div className="flex w-12 flex-col items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onNavigateChat}
-              aria-label="World Cup 2022"
-              title="World Cup 2022"
-              className="group flex h-14 w-full items-center justify-center"
-            >
-              <span className="flex size-7 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
-                <CircleDot
-                  aria-hidden="true"
-                  className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45"
-                />
-              </span>
-            </button>
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}

@@ -371,6 +371,53 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
   return (await res.json()) as T;
 }
 
+export type ConversationSummary = {
+  conversation_id: string;
+  title: string;
+  competition_id: number;
+  season_id: number;
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ConversationTurn = {
+  turn_id: string;
+  client_turn_id?: string | null;
+  conversation_id: string;
+  turn_index: number;
+  user_message: string;
+  status: string;
+  answer_markdown: string;
+  reasoning_steps: ReasoningStep[];
+  datasets: DatasetSpec[];
+  charts: ChartSpec[];
+  created_at?: string | null;
+};
+
+export type ConversationDetail = {
+  conversation_id: string;
+  competition_id: number;
+  season_id: number;
+  created_at: string;
+  updated_at: string;
+  turns: ConversationTurn[];
+};
+
+export async function listConversations(): Promise<ConversationSummary[]> {
+  return apiFetch<ConversationSummary[]>("/api/v1/conversations");
+}
+
+export async function getConversation(conversationId: string): Promise<ConversationDetail> {
+  return apiFetch<ConversationDetail>(`/api/v1/conversations/${conversationId}`);
+}
+
+export async function deleteConversation(conversationId: string): Promise<void> {
+  await apiFetch<void>(`/api/v1/conversations/${conversationId}`, {
+    method: "DELETE",
+  });
+}
+
 export async function createConversation(): Promise<{ conversation_id: string }> {
   return apiFetch<{ conversation_id: string }>("/api/v1/conversations", {
     method: "POST",
