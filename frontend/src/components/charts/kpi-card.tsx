@@ -23,17 +23,7 @@ function formatKpiValue(raw: JsonScalar | undefined, unit?: string | null): stri
   return String(raw);
 }
 
-export function KpiCard({
-  chart,
-  dataset,
-  fillContainer = false,
-  onUpdateSubtitle,
-}: {
-  chart: ChartSpec;
-  dataset: DatasetSpec;
-  fillContainer?: boolean;
-  onUpdateSubtitle?: (subtitle: string) => void;
-}) {
+export function getKpiContent(chart: ChartSpec, dataset: DatasetSpec) {
   const row = dataset.rows[0] ?? {};
   const valueKey =
     chart.y_key ??
@@ -50,7 +40,22 @@ export function KpiCard({
   const contextValue = labelKey && row[labelKey] != null ? String(row[labelKey]) : null;
   const unitSuffix = valueCol?.unit && valueCol.unit !== "%" ? valueCol.unit : null;
 
-  const displayedSubtitle = (chart.subtitle && chart.subtitle.trim()) || valueCol?.label || "";
+  const displayedSubtitle = chart.subtitle?.trim() || valueCol?.label || "";
+  return { formattedValue, unitSuffix, contextValue, displayedSubtitle };
+}
+
+export function KpiCard({
+  chart,
+  dataset,
+  fillContainer = false,
+  onUpdateSubtitle,
+}: {
+  chart: ChartSpec;
+  dataset: DatasetSpec;
+  fillContainer?: boolean;
+  onUpdateSubtitle?: (subtitle: string) => void;
+}) {
+  const { formattedValue, unitSuffix, contextValue, displayedSubtitle } = getKpiContent(chart, dataset);
   const [editingSubtitle, setEditingSubtitle] = useState(false);
   const [subtitleDraft, setSubtitleDraft] = useState(displayedSubtitle);
 

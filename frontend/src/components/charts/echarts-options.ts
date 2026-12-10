@@ -77,6 +77,7 @@ export function isHorizontalBarChart(chart: ChartSpec, dataset: DatasetSpec): bo
 export function buildChartOption(
   chart: ChartSpec,
   dataset: DatasetSpec,
+  barWindow?: { start: number; end: number },
 ): echarts.EChartsOption {
   const baseTextStyle = {
     fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
@@ -100,7 +101,7 @@ export function buildChartOption(
           ? [effectiveYKey]
           : [];
 
-    const rows =
+    const rankedRows =
       seriesKeys.length === 1
         ? [...dataset.rows].sort((a, b) =>
             isHorizontal
@@ -108,6 +109,7 @@ export function buildChartOption(
               : num(b[seriesKeys[0]]) - num(a[seriesKeys[0]]),
           )
         : dataset.rows;
+    const rows = barWindow ? rankedRows.slice(barWindow.start, barWindow.end) : rankedRows;
 
     const labels = rows.map((r) => String(r[xKey] ?? ""));
     const isLollipop = chart.variant === "lollipop";
@@ -122,7 +124,7 @@ export function buildChartOption(
         color: "#0f172a",
         fontSize: 11,
         rotate: !isHorizontal && labels.length > 6 ? 25 : 0,
-        ...(isHorizontal ? { interval: 0, width: 120, overflow: "truncate" as const } : {}),
+        ...(isHorizontal ? { interval: 0, width: barWindow ? 155 : 120, overflow: "truncate" as const } : {}),
       },
     };
     const valueAxis = {
@@ -130,6 +132,36 @@ export function buildChartOption(
       splitLine: { lineStyle: { color: "rgba(15,23,42,0.08)" } },
       axisLabel: { color: "#526075", fontSize: 11 },
     };
+    let valueBounds: { min?: number; max?: number } = {};
+    if (barWindow) {
+      let min = 0;
+      let max = 0;
+      for (const row of rankedRows) {
+        let negative = 0;
+        let positive = 0;
+        for (const key of seriesKeys) {
+          const value = num(row[key]);
+          if (chart.variant === "stacked") {
+            negative += Math.min(value, 0);
+            positive += Math.max(value, 0);
+          } else {
+            negative = Math.min(negative, value);
+            positive = Math.max(positive, value);
+          }
+        }
+        min = Math.min(min, negative);
+        max = Math.max(max, positive);
+      }
+      for (const line of chart.reference_lines ?? []) {
+        if (line.axis === "x") {
+          min = Math.min(min, num(line.value));
+          max = Math.max(max, num(line.value));
+        }
+      }
+      // Keep the metric scale fixed across every page of a split chart.
+      const padding = (max - min) * 0.1;
+      valueBounds = { min: min < 0 ? min - padding : 0, max: max > 0 ? max + padding : max === min ? 1 : 0 };
+    }
 
     const barSeries: echarts.SeriesOption[] = [];
     seriesKeys.forEach((key, idx) => {
@@ -205,7 +237,7 @@ export function buildChartOption(
         bottom: isHorizontal ? 28 : 48,
         containLabel: true,
       },
-      xAxis: isHorizontal ? valueAxis : categoryAxis,
+      xAxis: isHorizontal ? { ...valueAxis, ...valueBounds } : categoryAxis,
       yAxis: isHorizontal ? categoryAxis : valueAxis,
       series: barSeries,
     };

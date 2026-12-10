@@ -363,6 +363,16 @@ function PassSonarLayer({
   );
 }
 
+export const SHOT_MAP_LEGEND = [
+  { label: "Goal", color: "#e11d48", opacity: 1 },
+  { label: "Saved / Missed (sized by xG)", color: "#0f766e", opacity: 0.6 },
+];
+
+export function isPitchChart(type: ChartSpec["type"]) {
+  return type === "shot_map" || type === "pass_network" ||
+    type === "pitch_heatmap" || type === "pass_sonar";
+}
+
 export function PitchChart({
   chart,
   dataset,
@@ -447,14 +457,12 @@ export function PitchChart({
       <div className="mt-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {chart.type === "shot_map" ? (
           <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#e11d48]" />
-              Goal
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-[#0f766e]/60" />
-              Saved / Missed (sized by xG)
-            </span>
+            {SHOT_MAP_LEGEND.map(({ label, color, opacity }) => (
+              <span key={label} className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rounded-full" style={{ backgroundColor: color, opacity }} />
+                {label}
+              </span>
+            ))}
           </div>
         ) : (
           <span />

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { ChartSkeleton } from "@/components/charts/chart-card";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
+import { isPitchChart } from "@/components/charts/pitch-charts";
 import {
   createDashboard,
   deleteDashboard,
@@ -33,13 +34,7 @@ import {
   type DashboardSummary,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-const PITCH_TYPES = new Set<ChartType>([
-  "shot_map",
-  "pass_network",
-  "pitch_heatmap",
-  "pass_sonar",
-]);
+import { DashboardExportButton } from "./dashboard-export-button";
 
 const RADIAL_TYPES = new Set<ChartType>([
   "pie_chart",
@@ -51,7 +46,7 @@ function widgetSizeLimits(type: ChartType) {
   if (type === "kpi_card") {
     return { minW: 2, maxW: 12, minH: 3, maxH: 8 };
   }
-  if (PITCH_TYPES.has(type) || RADIAL_TYPES.has(type)) {
+  if (isPitchChart(type) || RADIAL_TYPES.has(type)) {
     return { minW: 4, maxW: 12, minH: 7, maxH: 14 };
   }
   return { minW: 4, maxW: 12, minH: 6, maxH: 16 };
@@ -500,8 +495,8 @@ export function DashboardView({
       >
         <div className="h-14 shrink-0" aria-hidden="true" />
 
-        <div className="sticky top-0 z-20 py-3 backdrop-blur-md">
-          <div className="mx-auto flex w-full max-w-7xl items-center px-4 sm:px-8">
+        <div className="py-3">
+          <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 sm:px-8">
             {loading ? (
               <div className="h-7 w-44 animate-pulse rounded-lg bg-secondary/80" aria-hidden="true" />
             ) : (
@@ -527,6 +522,7 @@ export function DashboardView({
                 />
               </div>
             )}
+            {!loading && active && <DashboardExportButton dashboard={active} />}
           </div>
         </div>
 
@@ -552,8 +548,8 @@ export function DashboardView({
                   <LayoutDashboard className="size-5" />
                 </div>
                 <h2 className="text-base font-semibold text-foreground">No charts pinned yet</h2>
-                <p className="mt-1.5 text-sm text-muted-foreground">
-                  Add one by asking the Data Analyst.
+                <p id="dashboard-export-empty" className="mt-1.5 text-sm text-muted-foreground">
+                  Ask the Data Analyst for a chart to pin before exporting.
                 </p>
                 <button
                   type="button"
