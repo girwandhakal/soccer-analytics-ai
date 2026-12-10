@@ -13,7 +13,8 @@ export type ChartType =
   | "pass_network"
   | "pitch_heatmap"
   | "pass_sonar"
-  | "xg_timeline";
+  | "xg_timeline"
+  | "kpi_card";
 
 export type ReferenceLine = {
   axis: "x" | "y";
@@ -440,11 +441,20 @@ export async function updateDashboardLayout(
 export async function updateDashboardWidget(
   dashboardId: string,
   widgetId: string,
-  patch: { title?: string; position?: number; col_span?: 1 | 2 },
+  patch: { title?: string; subtitle?: string; position?: number; col_span?: 1 | 2 },
 ): Promise<DashboardDetail> {
   return apiFetch<DashboardDetail>(`/api/v1/dashboards/${dashboardId}/widgets/${widgetId}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
+  });
+}
+
+export async function deleteDashboardWidget(
+  dashboardId: string,
+  widgetId: string,
+): Promise<DashboardDetail> {
+  return apiFetch<DashboardDetail>(`/api/v1/dashboards/${dashboardId}/widgets/${widgetId}`, {
+    method: "DELETE",
   });
 }
 

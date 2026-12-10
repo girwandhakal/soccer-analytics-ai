@@ -22,6 +22,7 @@ ChartType = Literal[
     "pitch_heatmap",
     "pass_sonar",
     "xg_timeline",
+    "kpi_card",
 ]
 ColumnType = Literal["string", "number", "integer", "boolean", "date"]
 TurnStatus = Literal["answered", "partial", "clarification", "unanswerable", "error"]
@@ -203,6 +204,7 @@ class UpdateDashboardWidgetRequest(BaseModel):
     position: int | None = Field(default=None, ge=0)
     col_span: Literal[1, 2] | None = None
     title: str | None = Field(default=None, min_length=1, max_length=120)
+    subtitle: str | None = Field(default=None, max_length=120)
 
     @field_validator("title")
     @classmethod
@@ -213,6 +215,13 @@ class UpdateDashboardWidgetRequest(BaseModel):
         if not stripped:
             raise ValueError("title must not be blank.")
         return stripped
+
+    @field_validator("subtitle")
+    @classmethod
+    def _strip_subtitle(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip()
 
 
 class DashboardWidgetLayoutItem(BaseModel):

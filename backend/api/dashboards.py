@@ -280,7 +280,9 @@ def add_widget(
         ).fetchone()
         next_pos = int(pos_row["next_pos"]) if pos_row else 0
         next_y = int(pos_row["next_y"]) if pos_row else 0
-        default_w = 12 if req.col_span == 2 else 6
+        is_kpi = req.chart.type == "kpi_card"
+        default_w = 12 if req.col_span == 2 else (3 if is_kpi else 6)
+        default_h = 3 if is_kpi else 8
 
         row = conn.execute(
             """
@@ -289,7 +291,7 @@ def add_widget(
                 layout_x, layout_y, layout_w, layout_h,
                 chart_spec, dataset_spec, secondary_dataset_spec
             )
-            VALUES (%s, %s, %s, %s, 0, %s, %s, 8, %s::jsonb, %s::jsonb, %s::jsonb)
+            VALUES (%s, %s, %s, %s, 0, %s, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb)
             RETURNING widget_id, dashboard_id, position, col_span,
                       layout_x, layout_y, layout_w, layout_h,
                       chart_spec, dataset_spec, secondary_dataset_spec, created_at;
@@ -301,6 +303,7 @@ def add_widget(
                 req.col_span,
                 next_y,
                 default_w,
+                default_h,
                 json.dumps(req.chart.model_dump(mode="json")),
                 json.dumps(req.dataset.model_dump(mode="json")),
                 json.dumps(req.secondary_dataset.model_dump(mode="json"))
@@ -349,6 +352,16 @@ def update_widget(
                 WHERE widget_id = %s;
                 """,
                 (req.title, widget_id),
+            )
+
+        if req.subtitle is not None:
+            conn.execute(
+                """
+                UPDATE ai.dashboard_widgets
+                SET chart_spec = jsonb_set(chart_spec, '{subtitle}', to_jsonb(%s::text), true)
+                WHERE widget_id = %s;
+                """,
+                (req.subtitle, widget_id),
             )
 
         if req.position is not None:
@@ -408,6 +421,37 @@ def update_dashboard_layout(
                 """,
                 (item.x, item.y, item.w, item.h, idx, dashboard_id, str(item.widget_id)),
             )
+
+        conn.execute("UPDATE ai.dashboards SET updated_at = now() WHERE dashboard_id = %s;", (dashboard_id,))
+        detail = _fetch_dashboard_detail(conn, dashboard_id)
+        conn.commit()
+    return detail
+
+
+def delete_widget(
+    dashboard_id: str,
+    widget_id: str,
+    *,
+    dsn: str | None = None,
+) -> DashboardDetailResponse | None:
+    with psycopg.connect(resolve_dsn(dsn), row_factory=dict_row) as conn:
+        dash = conn.execute(
+            "SELECT dashboard_id FROM ai.dashboards WHERE dashboard_id = %s FOR UPDATE;",
+            (dashboard_id,),
+        ).fetchone()
+        if dash is None:
+            return None
+
+        deleted = conn.execute(
+            """
+            DELETE FROM ai.dashboard_widgets
+            WHERE dashboard_id = %s AND widget_id = %s
+            RETURNING widget_id;
+            """,
+            (dashboard_id, widget_id),
+        ).fetchone()
+        if deleted is None:
+            return None
 
         conn.execute("UPDATE ai.dashboards SET updated_at = now() WHERE dashboard_id = %s;", (dashboard_id,))
         detail = _fetch_dashboard_detail(conn, dashboard_id)

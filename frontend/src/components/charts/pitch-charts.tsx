@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import * as d3 from "d3";
 import type { ChartSpec, DatasetSpec, JsonScalar } from "@/lib/api";
 import { SoccerPitch } from "./soccer-pitch";
@@ -380,19 +381,25 @@ export function PitchChart({
     chart.pitch_mode ?? (chart.type === "shot_map" ? "attacking_half" : "full");
 
   return (
-    <div className={fillContainer && !expanded ? "relative flex h-full flex-col justify-between" : "relative"}>
+    <div className={fillContainer && !expanded ? "relative flex h-full w-full flex-col justify-between" : "relative"}>
       <div
         className={
           expanded
-            ? "mx-auto max-w-4xl"
+            ? "mx-auto flex max-w-4xl items-center justify-center"
             : fillContainer
-              ? "flex min-h-0 flex-1 items-center justify-center"
+              ? "flex min-h-0 w-full flex-1 items-center justify-center"
               : "mx-auto max-w-2xl"
         }
       >
         <SoccerPitch
           mode={pitchMode}
-          className={fillContainer && !expanded ? "max-h-full w-auto max-w-full" : ""}
+          className={
+            expanded
+              ? "max-h-[calc(90vh-11rem)] w-auto max-w-full"
+              : fillContainer
+                ? "h-full w-auto max-w-full"
+                : ""
+          }
         >
           {chart.type === "shot_map" && (
             <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip} />
@@ -414,25 +421,30 @@ export function PitchChart({
         </SoccerPitch>
       </div>
 
-      {tooltip && tooltip.clientX != null && tooltip.clientY != null && (
-        <div
-          className="pointer-events-none fixed z-50 rounded-sm border border-border bg-background/95 px-2.5 py-1.5 text-xs text-foreground shadow-md tabular-nums"
-          style={{
-            left: tooltip.clientX + 12,
-            top: tooltip.clientY - 12,
-          }}
-        >
-          <div className="font-semibold">{tooltip.title}</div>
-          {tooltip.lines.map((line, i) => (
-            <div key={i} className="text-muted-foreground">
-              {line}
-            </div>
-          ))}
-        </div>
-      )}
+      {tooltip &&
+        tooltip.clientX != null &&
+        tooltip.clientY != null &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="pointer-events-none fixed z-50 whitespace-nowrap rounded-md border border-border bg-card/95 px-2.5 py-1.5 text-xs text-foreground shadow-md tabular-nums"
+            style={{
+              left: tooltip.clientX + 12,
+              top: tooltip.clientY - 12,
+            }}
+          >
+            <div className="font-semibold">{tooltip.title}</div>
+            {tooltip.lines.map((line, i) => (
+              <div key={i} className="text-muted-foreground">
+                {line}
+              </div>
+            ))}
+          </div>,
+          document.body,
+        )}
 
       {/* Compact legend */}
-      <div className="mt-2 flex min-h-5 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+      <div className="mt-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         {chart.type === "shot_map" ? (
           <div className="flex items-center gap-3">
             <span className="inline-flex items-center gap-1.5">
@@ -449,7 +461,7 @@ export function PitchChart({
         )}
 
         {tooltip && tooltip.clientX == null && (
-          <div className="rounded-sm border border-border bg-background px-2.5 py-1 text-foreground tabular-nums">
+          <div className="whitespace-nowrap rounded-sm border border-border bg-background px-2.5 py-1 text-foreground tabular-nums">
             <span className="font-medium">{tooltip.title}</span>
             {tooltip.lines.length > 0 && (
               <span className="ml-2 text-muted-foreground">

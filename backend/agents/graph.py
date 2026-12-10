@@ -712,8 +712,11 @@ def _plan_visuals_with_retry(
 ) -> tuple[list[ChartSpec], dict[str, Any]]:
     """Use structured VisualPlan output to pick polished charts, with 1 validation retry."""
     explicit_format = bool(VISUAL_FORMAT_REQUEST.search(state["user_message"]))
-    # A one-row SQL result has no fallback chart and is usually clearer in prose.
     if not datasets or (not fallback_charts and not explicit_format):
+        return fallback_charts, {}
+
+    # Single-row scalar queries deterministically use the validated KPI card without an extra LLM call.
+    if not explicit_format and len(fallback_charts) == 1 and fallback_charts[0].type == "kpi_card":
         return fallback_charts, {}
 
     try:
@@ -723,10 +726,9 @@ def _plan_visuals_with_retry(
 
     summaries = [summarize_dataset_for_planner(ds) for ds in datasets]
     base_prompt = (
-        "Choose up to 2 charts using ONLY the dataset columns below. "
-        "Return an empty charts list for a single fact or leader that can be answered in one sentence, "
-        "even if the query returned extra rows, unless the user asked for a visual or table.\n"
+        "Choose up to 2 charts using ONLY the dataset columns below.\n"
         "Chart type guidelines:\n"
+        "- kpi_card: single-value / single-stat queries (1 row, e.g. total goals, tournament average, a single leader or team metric). Set y_key to the primary numeric column and optional label_key to the entity/context string column.\n"
         "- bar_chart: rankings/comparisons; ALWAYS set x_key to the category/label column and y_key to the numeric metric column "
         "(even when orientation='horizontal'). Set orientation='horizontal' when >5 rows or comparing player/team names, "
         "variant='lollipop' for clean per-90 rate comparisons, and highlight_values for queried entities.\n"
@@ -753,7 +755,9 @@ def _plan_visuals_with_retry(
         try:
             plan, usage_updates = _invoke_tracked(planner, prompt, _resolve_model_name(llm), state)
             validated = validate_charts_against_datasets(list(plan.charts), datasets)
-            return validated or (fallback_charts if explicit_format else []), usage_updates
+            # Enforce clean figure titles with no footnotes regardless of LLM output.
+            cleaned = [ch.model_copy(update={"subtitle": None}) for ch in validated]
+            return cleaned or (fallback_charts if explicit_format else []), usage_updates
         except ChartValidationError as exc:
             last_err = str(exc)
         except (AssertionError, AttributeError, NotImplementedError, ValueError):
