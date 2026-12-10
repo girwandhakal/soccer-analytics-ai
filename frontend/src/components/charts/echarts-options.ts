@@ -69,6 +69,12 @@ function resolveBarAxes(chart: ChartSpec, dataset: DatasetSpec) {
   return { xKey, effectiveYKey, isHorizontal };
 }
 
+function firstInitialLast(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 1) return fullName.trim();
+  return `${parts[0][0]}. ${parts[parts.length - 1]}`;
+}
+
 export function isHorizontalBarChart(chart: ChartSpec, dataset: DatasetSpec): boolean {
   if (chart.type !== "bar_chart") return false;
   return resolveBarAxes(chart, dataset).isHorizontal;
@@ -77,6 +83,7 @@ export function isHorizontalBarChart(chart: ChartSpec, dataset: DatasetSpec): bo
 export function buildChartOption(
   chart: ChartSpec,
   dataset: DatasetSpec,
+  barWindow?: { start: number; end: number },
 ): echarts.EChartsOption {
   const baseTextStyle = {
     fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
@@ -100,7 +107,7 @@ export function buildChartOption(
           ? [effectiveYKey]
           : [];
 
-    const rows =
+    const rankedRows =
       seriesKeys.length === 1
         ? [...dataset.rows].sort((a, b) =>
             isHorizontal
@@ -108,6 +115,7 @@ export function buildChartOption(
               : num(b[seriesKeys[0]]) - num(a[seriesKeys[0]]),
           )
         : dataset.rows;
+    const rows = barWindow ? rankedRows.slice(barWindow.start, barWindow.end) : rankedRows;
 
     const labels = rows.map((r) => String(r[xKey] ?? ""));
     const isLollipop = chart.variant === "lollipop";
@@ -122,7 +130,14 @@ export function buildChartOption(
         color: "#0f172a",
         fontSize: 11,
         rotate: !isHorizontal && labels.length > 6 ? 25 : 0,
-        ...(isHorizontal ? { interval: 0, width: 120, overflow: "truncate" as const } : {}),
+        ...(isHorizontal
+          ? {
+              interval: 0,
+              width: barWindow ? 155 : 120,
+              overflow: "truncate" as const,
+              ...(/player/i.test(xKey) ? { formatter: (val: string) => firstInitialLast(val) } : {}),
+            }
+          : {}),
       },
     };
     const valueAxis = {
@@ -130,6 +145,36 @@ export function buildChartOption(
       splitLine: { lineStyle: { color: "rgba(15,23,42,0.08)" } },
       axisLabel: { color: "#526075", fontSize: 11 },
     };
+    let valueBounds: { min?: number; max?: number } = {};
+    if (barWindow) {
+      let min = 0;
+      let max = 0;
+      for (const row of rankedRows) {
+        let negative = 0;
+        let positive = 0;
+        for (const key of seriesKeys) {
+          const value = num(row[key]);
+          if (chart.variant === "stacked") {
+            negative += Math.min(value, 0);
+            positive += Math.max(value, 0);
+          } else {
+            negative = Math.min(negative, value);
+            positive = Math.max(positive, value);
+          }
+        }
+        min = Math.min(min, negative);
+        max = Math.max(max, positive);
+      }
+      for (const line of chart.reference_lines ?? []) {
+        if (line.axis === "x") {
+          min = Math.min(min, num(line.value));
+          max = Math.max(max, num(line.value));
+        }
+      }
+      // Keep the metric scale fixed across every page of a split chart.
+      const padding = (max - min) * 0.1;
+      valueBounds = { min: min < 0 ? min - padding : 0, max: max > 0 ? max + padding : max === min ? 1 : 0 };
+    }
 
     const barSeries: echarts.SeriesOption[] = [];
     seriesKeys.forEach((key, idx) => {
@@ -205,7 +250,7 @@ export function buildChartOption(
         bottom: isHorizontal ? 28 : 48,
         containLabel: true,
       },
-      xAxis: isHorizontal ? valueAxis : categoryAxis,
+      xAxis: isHorizontal ? { ...valueAxis, ...valueBounds } : categoryAxis,
       yAxis: isHorizontal ? categoryAxis : valueAxis,
       series: barSeries,
     };
@@ -467,13 +512,13 @@ export function buildChartOption(
         valueFormatter: (val) => formatStat(Number(val ?? 0)),
         ...tooltipBase,
       },
-      polar: { radius: ["12%", "72%"] },
+      polar: { radius: ["10%", "56%"] },
       angleAxis: {
         type: "category",
         data: labels,
         startAngle: 90,
         axisLine: { lineStyle: { color: "rgba(15,23,42,0.2)" } },
-        axisLabel: { color: "#0f172a", fontSize: 10 },
+        axisLabel: { color: "#0f172a", fontSize: 10, width: 80, overflow: "break" as const, lineHeight: 12 },
       },
       radiusAxis: {
         min: 0,
@@ -514,7 +559,7 @@ export function buildChartOption(
       textStyle: baseTextStyle,
       tooltip: tooltipBase,
       legend: { bottom: 0, textStyle: baseTextStyle },
-      radar: { indicator: indicators, radius: "62%" },
+      radar: { indicator: indicators, radius: "54%" },
       series: [
         {
           type: "radar",
@@ -540,8 +585,9 @@ export function buildChartOption(
       series: [
         {
           type: "pie",
-          radius: ["40%", "68%"],
+          radius: ["34%", "56%"],
           center: ["50%", "44%"],
+          label: { width: 76, overflow: "break" as const, lineHeight: 12 },
           itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
           data: dataset.rows.map((r, idx) => ({
             name: String(r[categoryKey] ?? `Item ${idx + 1}`),

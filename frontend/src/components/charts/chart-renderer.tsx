@@ -6,14 +6,7 @@ import type { ChartSpec, DatasetSpec } from "@/lib/api";
 import { ChartCard } from "./chart-card";
 import { buildChartOption, isHorizontalBarChart } from "./echarts-options";
 import { KpiCard } from "./kpi-card";
-import { PitchChart } from "./pitch-charts";
-
-const PITCH_TYPES = new Set([
-  "shot_map",
-  "pass_network",
-  "pitch_heatmap",
-  "pass_sonar",
-]);
+import { isPitchChart, PitchChart } from "./pitch-charts";
 
 function EChartsSurface({
   chart,
@@ -140,7 +133,7 @@ export function ChartRenderer({
             fillContainer={fillContainer}
             onUpdateSubtitle={onUpdateSubtitle}
           />
-        ) : PITCH_TYPES.has(chart.type) ? (
+        ) : isPitchChart(chart.type) ? (
           <PitchChart
             chart={chart}
             dataset={dataset}

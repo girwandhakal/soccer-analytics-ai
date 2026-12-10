@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-12-10 10:46 -06:00 — Export custom dashboards as downloadable PDFs (Closes #21)
+
+### What changed
+- Added an icon-only **Export PDF** button ([dashboard-export-button.tsx](frontend/src/components/dashboard/dashboard-export-button.tsx)) in the [dashboard-view.tsx](frontend/src/components/dashboard/dashboard-view.tsx) title row with lazy-loaded PDF generation, spinner/status announcements, empty-state disabling, and retry on failure.
+- Implemented client-side 12-column grid-faithful PDF assembly via `pdfmake` ([dashboard-pdf.tsx](frontend/src/components/dashboard/dashboard-pdf.tsx), [dashboard-pdf-layout.ts](frontend/src/components/dashboard/dashboard-pdf-layout.ts)) with styled cards, repeating `page / total` header on multi-page exports, aspect-matched ECharts/pitch PNGs, selectable KPI/legend text, and `Part k of M` continuation pages for dense horizontal bar charts (`> 14` rows).
+- Added a subtle foreground `Page 1` break indicator on the dashboard canvas aligned with the PDF pagination boundary, plus radial chart label wrapping and `firstInitialLast` player name formatting on horizontal bar y-axes in [echarts-options.ts](frontend/src/components/charts/echarts-options.ts).
+
+### Why
+- Let users save and share curated dashboards offline in a print-ready layout without rerunning analyst queries or adding backend PDF infrastructure.
+
 ## 2026-12-09 23:56 -06:00 — KPI cards, persistent workspace shell, and dashboard/pitch UX polish
 
 ### What changed
