@@ -24,6 +24,7 @@ import {
   getConversation,
   listConversations,
   streamConversationTurn,
+  subscribeToChatRecommendations,
   type ChartSpec,
   type ConversationSummary,
   type ConversationTurn,
@@ -211,6 +212,19 @@ function ChatThreadPane({
   onTurnCompleted: () => void;
 }) {
   const conversationIdRef = useRef<string | null>(initialConversationId);
+  const [lastCompletedTurnId, setLastCompletedTurnId] = useState<string>();
+  const [recommendation, setRecommendation] = useState<{
+    feedKey: string;
+    prompt: string | null;
+  }>();
+  const feedKey = `${initialConversationId ?? ""}/${lastCompletedTurnId ?? ""}`;
+  useEffect(
+    () => subscribeToChatRecommendations(initialConversationId, (prompt) => {
+      setRecommendation({ feedKey, prompt });
+    }),
+    [initialConversationId, feedKey],
+  );
+
   const initialMessages = useMemo(
     () => turnsToInitialMessages(initialTurns),
     [initialTurns],
@@ -264,6 +278,7 @@ function ChatThreadPane({
               answerText += ev.data.delta;
               break;
             case "response":
+              setLastCompletedTurnId(ev.data.turn_id);
               if (ev.data.reasoning_steps.length > 0) {
                 stages.clear();
                 for (const { step, label } of ev.data.reasoning_steps) {
@@ -302,7 +317,7 @@ function ChatThreadPane({
     <AssistantRuntimeProvider runtime={runtime}>
       <VisualResponseToolUI />
       <div className="min-w-0 flex-1 overflow-hidden pt-14">
-        <Thread />
+        <Thread recommendation={recommendation?.feedKey === feedKey ? recommendation.prompt : null} />
       </div>
     </AssistantRuntimeProvider>
   );

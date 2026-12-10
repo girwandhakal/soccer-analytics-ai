@@ -23,6 +23,7 @@ import {
   SuggestionPrimitive,
   ThreadPrimitive,
   type ToolCallMessagePartComponent,
+  useAui,
   useAuiState,
 } from "@assistant-ui/react";
 import {
@@ -99,6 +100,7 @@ const messageGroupBy = (
 export type ThreadProps = {
   components?: ThreadComponents | undefined;
   autoFocus?: boolean | undefined;
+  recommendation?: string | null;
 };
 
 const EMPTY_COMPONENTS: ThreadComponents = {};
@@ -109,19 +111,23 @@ const isNewChatView = (s: AssistantState) => s.thread.messages.length === 0;
 export const Thread: FC<ThreadProps> = ({
   components = EMPTY_COMPONENTS,
   autoFocus = true,
+  recommendation = null,
 }) => {
   const isEmpty = useAuiState(isNewChatView);
 
   return (
     <ThreadComponentsContext.Provider value={components}>
-      <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} />
+      <ThreadRoot isEmpty={isEmpty} autoFocus={autoFocus} recommendation={recommendation} />
     </ThreadComponentsContext.Provider>
   );
 };
 
-const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
+type ComposerProps = { autoFocus: boolean; recommendation: string | null };
+
+const ThreadRoot: FC<ComposerProps & { isEmpty: boolean }> = ({
   isEmpty,
   autoFocus,
+  recommendation,
 }) => {
   const { Welcome = ThreadWelcome } = useContext(ThreadComponentsContext);
 
@@ -162,7 +168,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
             )}
           >
             <ThreadScrollToBottom />
-            <Composer autoFocus={autoFocus} />
+            <Composer autoFocus={autoFocus} recommendation={recommendation} />
             <AuiIf condition={(s) => isNewChatView(s) && s.composer.isEmpty}>
               <ThreadSuggestions />
             </AuiIf>
@@ -224,13 +230,22 @@ const ThreadSuggestionItem: FC = () => (
   </SuggestionPrimitive.Trigger>
 );
 
-const Composer: FC<{ autoFocus: boolean }> = ({ autoFocus }) => {
+const Composer: FC<ComposerProps> = ({ autoFocus, recommendation }) => {
   const { ComposerExtra } = useContext(ThreadComponentsContext);
+  const aui = useAui();
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
       <div className="flex w-full flex-col gap-2 rounded-2xl border border-border/80 bg-secondary/45 p-2.5 motion-safe:transition-[background-color,box-shadow] motion-safe:duration-200 focus-within:bg-card focus-within:shadow-[0_10px_28px_-6px_rgba(15,23,42,0.10),0_2px_8px_-2px_rgba(15,23,42,0.05)]">
         <ComposerPrimitive.Input
-          placeholder="Ask about the World Cup…"
+          placeholder={recommendation ?? "Ask about the World Cup…"}
+          onKeyDown={(event) => {
+            const { key, shiftKey, ctrlKey, altKey, metaKey, repeat, currentTarget } = event;
+            if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || repeat) return;
+            if (!recommendation || currentTarget.value || event.nativeEvent.isComposing) return;
+
+            event.preventDefault();
+            aui.composer().setText(recommendation);
+          }}
           className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 font-sans text-base leading-6 text-foreground placeholder:text-muted-foreground/65 focus:placeholder:text-muted-foreground/45 outline-none focus-visible:outline-none"
           rows={1}
           autoFocus={autoFocus}

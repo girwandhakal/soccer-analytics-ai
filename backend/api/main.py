@@ -1,10 +1,11 @@
 """FastAPI application exposing health, editions, dashboards, and SSE analyst chat."""
 
+from asyncio import sleep
 from contextlib import asynccontextmanager
 import json
 import os
 import time
-from typing import Any, Iterator
+from typing import Any, AsyncIterator, Iterator
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Response
@@ -14,7 +15,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.agents.graph import build_analyst_graph
-from backend.api import dashboards, explorers
+from backend.api import dashboards, explorers, recommendations
 from backend.api.schemas import (
     AddDashboardWidgetRequest,
     ChartSpec,
@@ -313,6 +314,25 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
         if detail is None:
             raise HTTPException(status_code=404, detail="Dashboard not found")
         return detail
+
+    @app.get("/api/v1/chat/recommendations")
+    def stream_chat_recommendations(conversation_id: UUID | None = None) -> StreamingResponse:
+        context = {}
+        if conversation_id is not None:
+            context = recommendations.load_context(conversation_id, app.state.dsn)
+            if context is None:
+                raise HTTPException(status_code=404, detail="Conversation not found")
+
+        async def stream() -> AsyncIterator[str]:
+            for recommendation in recommendations.rotating_prompts(context):
+                yield _sse_event("recommendation", recommendation.model_dump())
+                await sleep(10)
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+        )
 
     @app.get("/api/v1/conversations", response_model=list[ConversationSummaryResponse])
     def list_conversations() -> list[ConversationSummaryResponse]:
