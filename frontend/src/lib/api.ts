@@ -425,6 +425,28 @@ export async function createConversation(): Promise<{ conversation_id: string }>
   });
 }
 
+export function subscribeToChatRecommendations(
+  conversationId: string | null,
+  onPrompt: (prompt: string | null) => void,
+): () => void {
+  const params = new URLSearchParams();
+  if (conversationId) params.set("conversation_id", conversationId);
+  const query = params.size ? `?${params}` : "";
+  const source = new EventSource(`/api/v1/chat/recommendations${query}`);
+
+  source.addEventListener("recommendation", (event: MessageEvent<string>) => {
+    if (source.readyState === EventSource.CLOSED) return;
+    const { prompt } = JSON.parse(event.data) as { prompt: string };
+    onPrompt(prompt);
+  });
+  source.onerror = () => onPrompt(null);
+
+  return () => {
+    source.onerror = null;
+    source.close();
+  };
+}
+
 export async function listDashboards(): Promise<DashboardSummary[]> {
   return apiFetch<DashboardSummary[]>("/api/v1/dashboards");
 }

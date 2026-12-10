@@ -120,6 +120,11 @@ class CreateConversationResponse(BaseModel):
     created_at: str
 
 
+class ChatRecommendation(BaseModel):
+    kind: Literal["visualization", "query"]
+    prompt: str
+
+
 class TurnRequest(BaseModel):
     client_turn_id: UUID
     message: str = Field(..., min_length=1, max_length=4000)
