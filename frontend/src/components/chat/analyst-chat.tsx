@@ -310,9 +310,6 @@ function ChatThreadPane({
     },
   });
 
-  // A keyed remount owns a separate thread, so cancel the old stream on exit.
-  useEffect(() => () => { void runtime.thread.cancelRun(); }, [runtime]);
-
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <VisualResponseToolUI />
