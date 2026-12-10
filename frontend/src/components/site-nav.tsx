@@ -33,12 +33,19 @@ export function NavPills({
             className={cn(
               "flex min-h-8 items-center gap-1.5 rounded-full px-2.5 text-xs motion-safe:transition-all motion-safe:duration-150 sm:px-3.5 sm:text-sm",
               active
-                ? "bg-secondary font-semibold text-foreground"
+                ? "bg-secondary text-foreground"
                 : "text-muted-foreground hover:text-foreground",
             )}
           >
             <item.icon aria-hidden="true" className="hidden size-3.5 md:block" />
-            {item.label}
+            <span className="inline-grid items-center justify-items-center">
+              <span aria-hidden="true" className="invisible col-start-1 row-start-1 font-semibold">
+                {item.label}
+              </span>
+              <span className={cn("col-start-1 row-start-1", active && "font-semibold")}>
+                {item.label}
+              </span>
+            </span>
           </button>
         );
       })}
