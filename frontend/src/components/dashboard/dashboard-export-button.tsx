@@ -17,7 +17,8 @@ export function DashboardExportButton({ dashboard }: { dashboard: DashboardDetai
       const { downloadDashboardPdf } = await import("./dashboard-pdf");
       await downloadDashboardPdf(dashboard);
       setStatus("idle");
-    } catch {
+    } catch (error) {
+      console.error("Dashboard PDF export failed:", error);
       setStatus("failed");
     } finally {
       exporting.current = false;

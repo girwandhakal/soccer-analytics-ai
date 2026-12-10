@@ -35,6 +35,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { DashboardExportButton } from "./dashboard-export-button";
+import { getPdfPageBreakY } from "./dashboard-pdf-layout";
 
 const RADIAL_TYPES = new Set<ChartType>([
   "pie_chart",
@@ -244,6 +245,11 @@ export function DashboardView({
       };
     });
   }, [active]);
+
+  const pageBreakY = useMemo(
+    () => (active ? getPdfPageBreakY(active.widgets) : null),
+    [active],
+  );
 
   const persistLayout = useCallback(
     (nextLayout: Layout) => {
@@ -561,7 +567,19 @@ export function DashboardView({
               </div>
             ) : (
               mounted && (
-                <div key={active.dashboard_id} className="dashboard-canvas-in">
+                <div key={active.dashboard_id} className="dashboard-canvas-in relative">
+                  {pageBreakY !== null && (
+                    <div
+                      aria-hidden="true"
+                      style={{ top: `${pageBreakY * 56 - 8}px` }}
+                      className="pointer-events-none absolute -inset-x-4 z-10 flex items-center select-none sm:-inset-x-8"
+                    >
+                      <div className="flex-1 border-t border-dashed border-muted-foreground/25" />
+                      <span className="pl-2 text-[10px] font-medium text-muted-foreground/60">
+                        Page 1
+                      </span>
+                    </div>
+                  )}
                   <GridLayout
                     width={width}
                     layout={layout}

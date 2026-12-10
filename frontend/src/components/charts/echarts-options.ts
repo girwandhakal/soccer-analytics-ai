@@ -69,6 +69,12 @@ function resolveBarAxes(chart: ChartSpec, dataset: DatasetSpec) {
   return { xKey, effectiveYKey, isHorizontal };
 }
 
+function firstInitialLast(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length <= 1) return fullName.trim();
+  return `${parts[0][0]}. ${parts[parts.length - 1]}`;
+}
+
 export function isHorizontalBarChart(chart: ChartSpec, dataset: DatasetSpec): boolean {
   if (chart.type !== "bar_chart") return false;
   return resolveBarAxes(chart, dataset).isHorizontal;
@@ -124,7 +130,14 @@ export function buildChartOption(
         color: "#0f172a",
         fontSize: 11,
         rotate: !isHorizontal && labels.length > 6 ? 25 : 0,
-        ...(isHorizontal ? { interval: 0, width: barWindow ? 155 : 120, overflow: "truncate" as const } : {}),
+        ...(isHorizontal
+          ? {
+              interval: 0,
+              width: barWindow ? 155 : 120,
+              overflow: "truncate" as const,
+              ...(/player/i.test(xKey) ? { formatter: (val: string) => firstInitialLast(val) } : {}),
+            }
+          : {}),
       },
     };
     const valueAxis = {
@@ -499,13 +512,13 @@ export function buildChartOption(
         valueFormatter: (val) => formatStat(Number(val ?? 0)),
         ...tooltipBase,
       },
-      polar: { radius: ["12%", "72%"] },
+      polar: { radius: ["10%", "56%"] },
       angleAxis: {
         type: "category",
         data: labels,
         startAngle: 90,
         axisLine: { lineStyle: { color: "rgba(15,23,42,0.2)" } },
-        axisLabel: { color: "#0f172a", fontSize: 10 },
+        axisLabel: { color: "#0f172a", fontSize: 10, width: 80, overflow: "break" as const, lineHeight: 12 },
       },
       radiusAxis: {
         min: 0,
@@ -546,7 +559,7 @@ export function buildChartOption(
       textStyle: baseTextStyle,
       tooltip: tooltipBase,
       legend: { bottom: 0, textStyle: baseTextStyle },
-      radar: { indicator: indicators, radius: "62%" },
+      radar: { indicator: indicators, radius: "54%" },
       series: [
         {
           type: "radar",
@@ -572,8 +585,9 @@ export function buildChartOption(
       series: [
         {
           type: "pie",
-          radius: ["40%", "68%"],
+          radius: ["34%", "56%"],
           center: ["50%", "44%"],
+          label: { width: 76, overflow: "break" as const, lineHeight: 12 },
           itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
           data: dataset.rows.map((r, idx) => ({
             name: String(r[categoryKey] ?? `Item ${idx + 1}`),
