@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10 16:25-06:00 — Suggest prompts in analyst chat (Closes #26)
+
+- Added prompt suggestions to new and follow-up chats so users can discover supported World Cup analyses. The feed alternates between charts and one-time queries every five seconds, drawing from 24 starters and the latest completed turn.
+- The existing input types each suggestion over half a second and shows it immediately with reduced motion. Tab copies the full suggestion into an editable draft, and users submit it separately.
+
 ## 2026-12-10 12:14-06:00 — Add saved analyst chat history (Closes #24)
 
 - Added a collapsible Chat sidebar for starting, reopening, and deleting conversations so earlier World Cup analysis is available after a reload.
