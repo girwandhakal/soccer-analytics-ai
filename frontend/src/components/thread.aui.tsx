@@ -39,6 +39,7 @@ import {
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type ComponentType,
   type FC,
@@ -230,18 +231,61 @@ const ThreadSuggestionItem: FC = () => (
   </SuggestionPrimitive.Trigger>
 );
 
+const TYPING_DURATION_MS = 500;
+
+function useTypedRecommendation(recommendation: string | null) {
+  const [typed, setTyped] = useState<{ prompt: string; text: string }>();
+
+  useEffect(() => {
+    if (!recommendation) return;
+
+    const characters = Array.from(recommendation);
+    const weights = characters.map((character) => /[ ,.!?]/.test(character) ? 2 : 1);
+    const totalWeight = weights.reduce((total, weight) => total + weight, 0);
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const started = performance.now();
+    let index = 0;
+    let typedWeight = 0;
+    let text = "";
+    const typeNext = (now: number) => {
+      const elapsed = now - started;
+      if (reducedMotion.matches || elapsed >= TYPING_DURATION_MS) {
+        setTyped({ prompt: recommendation, text: recommendation });
+        return;
+      }
+
+      // Give word breaks a brief pause without making longer suggestions take more time.
+      const previousIndex = index;
+      const budget = (elapsed / TYPING_DURATION_MS) * totalWeight;
+      while (index < characters.length - 1 && typedWeight < budget) {
+        text += characters[index];
+        typedWeight += weights[index];
+        index += 1;
+      }
+      if (index !== previousIndex) setTyped({ prompt: recommendation, text });
+      frame = window.requestAnimationFrame(typeNext);
+    };
+
+    let frame = window.requestAnimationFrame(typeNext);
+    return () => window.cancelAnimationFrame(frame);
+  }, [recommendation]);
+
+  return typed?.prompt === recommendation ? typed.text : "";
+}
+
 const Composer: FC<ComposerProps> = ({ autoFocus, recommendation }) => {
   const { ComposerExtra } = useContext(ThreadComponentsContext);
   const aui = useAui();
+  const typedRecommendation = useTypedRecommendation(recommendation);
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
       <div className="flex w-full flex-col gap-2 rounded-2xl border border-border/80 bg-secondary/45 p-2.5 motion-safe:transition-[background-color,box-shadow] motion-safe:duration-200 focus-within:bg-card focus-within:shadow-[0_10px_28px_-6px_rgba(15,23,42,0.10),0_2px_8px_-2px_rgba(15,23,42,0.05)]">
         <ComposerPrimitive.Input
-          placeholder={recommendation ?? "Ask about the World Cup…"}
+          placeholder={recommendation ? typedRecommendation : "Ask about the World Cup…"}
           onKeyDown={(event) => {
             const { key, shiftKey, ctrlKey, altKey, metaKey, repeat, currentTarget } = event;
             if (key !== "Tab" || shiftKey || ctrlKey || altKey || metaKey || repeat) return;
-            if (!recommendation || currentTarget.value || event.nativeEvent.isComposing) return;
+            if (!recommendation || !typedRecommendation || currentTarget.value || event.nativeEvent.isComposing) return;
 
             event.preventDefault();
             aui.composer().setText(recommendation);

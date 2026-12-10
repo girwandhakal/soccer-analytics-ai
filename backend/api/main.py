@@ -326,7 +326,7 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
         async def stream() -> AsyncIterator[str]:
             for recommendation in recommendations.rotating_prompts(context):
                 yield _sse_event("recommendation", recommendation.model_dump())
-                await sleep(10)
+                await sleep(5)
 
         return StreamingResponse(
             stream(),

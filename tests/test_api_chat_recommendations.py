@@ -12,7 +12,7 @@ from backend.api.main import create_app
 
 
 class TestChatRecommendations(unittest.IsolatedAsyncioTestCase):
-    async def read_feed(self, query: bytes = b"", count: int = 8):
+    async def read_feed(self, query: bytes = b"", count: int = 26):
         events = []
         delays = []
         disconnected = asyncio.Event()
@@ -62,11 +62,11 @@ class TestChatRecommendations(unittest.IsolatedAsyncioTestCase):
         with patch("backend.api.recommendations.load_context") as load_context:
             events = await self.read_feed()
         load_context.assert_not_called()
-        self.assertEqual([time for time, _ in events], list(range(0, 80, 10)))
-        self.assertEqual([data["kind"] for _, data in events], ["visualization", "query"] * 4)
+        self.assertEqual([time for time, _ in events], list(range(0, 130, 5)))
+        self.assertEqual([data["kind"] for _, data in events], ["visualization", "query"] * 13)
         prompts = [data["prompt"] for _, data in events]
-        self.assertEqual(len(set(prompts[:6])), 6)
-        self.assertEqual(prompts[6:], prompts[:2])
+        self.assertEqual(len(set(prompts[:24])), 24)
+        self.assertEqual(prompts[24:], prompts[:2])
 
     async def test_followup_uses_scoped_context_or_starter_fallback(self):
         conversation_id = uuid4()
@@ -76,7 +76,7 @@ class TestChatRecommendations(unittest.IsolatedAsyncioTestCase):
             "effective_filters": {"stage": "knockout"},
         }
         with patch("backend.api.recommendations.load_context", return_value=context) as load_context:
-            events = await self.read_feed(query, count=2)
+            events = await self.read_feed(query, count=4)
         load_context.assert_called_once_with(conversation_id, None)
         for _, data in events:
             self.assertIn("Morocco", data["prompt"])
