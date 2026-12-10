@@ -111,6 +111,13 @@ def validate_charts_against_datasets(
 
         if chart.type == "table":
             _check_keys(chart.series_keys, "series_keys")
+        elif chart.type == "kpi_card":
+            _require_key(
+                chart.y_key or (chart.value_keys[0] if chart.value_keys else None),
+                "y_key",
+            )
+            _optional_key(chart.label_key, "label_key")
+            _optional_key(chart.category_key, "category_key")
         elif chart.type == "pie_chart":
             _require_key(chart.category_key, "category_key")
             _require_key(chart.y_key, "y_key")
@@ -329,6 +336,17 @@ def build_visual_payload(
                 x_key=preferred_label,
                 y_key=numeric_cols[0],
                 series_keys=numeric_cols[:3],
+            )
+        )
+    elif len(rows) == 1 and numeric_cols:
+        charts.append(
+            ChartSpec(
+                id="chart_001",
+                type="kpi_card",
+                title=_humanize_column(numeric_cols[0]),
+                data_source=dataset.id,
+                y_key=numeric_cols[0],
+                label_key=preferred_label,
             )
         )
     elif len(rows) >= 2:

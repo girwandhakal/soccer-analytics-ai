@@ -5,6 +5,7 @@ import * as echarts from "echarts";
 import type { ChartSpec, DatasetSpec } from "@/lib/api";
 import { ChartCard } from "./chart-card";
 import { buildChartOption, isHorizontalBarChart } from "./echarts-options";
+import { KpiCard } from "./kpi-card";
 import { PitchChart } from "./pitch-charts";
 
 const PITCH_TYPES = new Set([
@@ -26,6 +27,7 @@ function EChartsSurface({
   fillContainer?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const instanceRef = useRef<echarts.ECharts | null>(null);
   const option = useMemo(() => buildChartOption(chart, dataset), [chart, dataset]);
 
   useEffect(() => {
@@ -33,18 +35,7 @@ function EChartsSurface({
     const instance = echarts.init(containerRef.current, undefined, {
       renderer: "svg",
     });
-    const prefersReducedMotion =
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    instance.setOption({
-      animation: !prefersReducedMotion,
-      animationDuration: 540,
-      animationDurationUpdate: 0,
-      animationEasing: "cubicOut",
-      animationDelay: (idx: number) => Math.min(idx * 20, 260),
-      ...option,
-    });
+    instanceRef.current = instance;
 
     let rafId = 0;
     const observer = new ResizeObserver(() => {
@@ -59,7 +50,28 @@ function EChartsSurface({
       cancelAnimationFrame(rafId);
       observer.disconnect();
       instance.dispose();
+      instanceRef.current = null;
     };
+  }, []);
+
+  useEffect(() => {
+    const instance = instanceRef.current;
+    if (!instance) return;
+    const prefersReducedMotion =
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    instance.setOption(
+      {
+        animation: !prefersReducedMotion,
+        animationDuration: 540,
+        animationDurationUpdate: 0,
+        animationEasing: "cubicOut",
+        animationDelay: (idx: number) => Math.min(idx * 20, 260),
+        ...option,
+      },
+      true,
+    );
   }, [option]);
 
   if (fillContainer && !expanded) {
@@ -100,12 +112,16 @@ export function ChartRenderer({
   secondaryDataset,
   fillContainer = false,
   onRename,
+  onUpdateSubtitle,
+  onDelete,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
   fillContainer?: boolean;
   onRename?: (title: string) => void;
+  onUpdateSubtitle?: (subtitle: string) => void;
+  onDelete?: () => void;
 }) {
   return (
     <ChartCard
@@ -114,9 +130,17 @@ export function ChartRenderer({
       secondaryDataset={secondaryDataset}
       isDashboard={fillContainer}
       onRename={onRename}
+      onDelete={onDelete}
     >
       {(expanded) =>
-        PITCH_TYPES.has(chart.type) ? (
+        chart.type === "kpi_card" ? (
+          <KpiCard
+            chart={chart}
+            dataset={dataset}
+            fillContainer={fillContainer}
+            onUpdateSubtitle={onUpdateSubtitle}
+          />
+        ) : PITCH_TYPES.has(chart.type) ? (
           <PitchChart
             chart={chart}
             dataset={dataset}

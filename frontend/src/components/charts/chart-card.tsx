@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Check, LayoutDashboard, Maximize2, Plus, X } from "lucide-react";
+import { Check, LayoutDashboard, Maximize2, Plus, Trash2, X } from "lucide-react";
 import {
   addDashboardWidget,
   createDashboard,
@@ -11,6 +11,7 @@ import {
   type DashboardSummary,
   type DatasetSpec,
 } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { DataTable } from "./data-table";
 
 export function ChartSkeleton({ label = "Preparing chart..." }: { label?: string }) {
@@ -22,27 +23,19 @@ export function ChartSkeleton({ label = "Preparing chart..." }: { label?: string
       aria-label={label}
     >
       <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="h-4 w-44 rounded-md bg-secondary" />
-        <div className="flex items-center gap-1.5">
-          <div className="h-7 w-24 rounded-lg border border-border bg-secondary/50" />
-          <div className="size-7 rounded-lg border border-border bg-secondary/40" />
-        </div>
+        <div className="h-4 w-44 animate-pulse rounded-md bg-secondary" />
       </div>
 
       <div className="relative flex h-56 flex-col justify-between border-b border-l border-border/80 py-3 pr-4 pl-3">
         {barWidths.map((width, idx) => (
           <div key={idx} className="flex items-center gap-3">
-            <div className="h-2.5 w-14 shrink-0 rounded-sm bg-secondary/80" />
+            <div className="h-2.5 w-14 shrink-0 animate-pulse rounded-sm bg-secondary/80" />
             <div
               className="chart-skeleton-bar h-5 rounded-r-md bg-primary/15"
               style={{ width, animationDelay: `${idx * 120}ms` }}
             />
           </div>
         ))}
-      </div>
-
-      <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5 text-xs text-muted-foreground">
-        <span>{label}</span>
       </div>
     </div>
   );
@@ -209,6 +202,7 @@ export function ChartCard({
   secondaryDataset,
   isDashboard = false,
   onRename,
+  onDelete,
   children,
 }: {
   chart: ChartSpec;
@@ -216,11 +210,41 @@ export function ChartCard({
   secondaryDataset?: DatasetSpec;
   isDashboard?: boolean;
   onRename?: (title: string) => void;
+  onDelete?: () => void;
   children: (expanded: boolean) => ReactNode;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [closing, setClosing] = useState(false);
+  const closeTimerRef = useRef<number | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(chart.title);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimerRef.current !== null) {
+        window.clearTimeout(closeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const openModal = () => {
+    if (closeTimerRef.current !== null) {
+      window.clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+    setClosing(false);
+    setExpanded(true);
+  };
+
+  const closeModal = () => {
+    if (closing) return;
+    setClosing(true);
+    closeTimerRef.current = window.setTimeout(() => {
+      closeTimerRef.current = null;
+      setExpanded(false);
+      setClosing(false);
+    }, 100);
+  };
 
   const commitTitle = () => {
     setEditingTitle(false);
@@ -233,17 +257,31 @@ export function ChartCard({
   };
 
   const header = (
-    <div className="mb-3 flex items-start justify-between gap-3">
+    <div
+      className={
+        chart.type === "kpi_card"
+          ? "mb-0.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1"
+          : "mb-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
+      }
+    >
+      <div
+        aria-hidden="true"
+        className={
+          isDashboard && !editingTitle
+            ? "dashboard-drag-handle h-full cursor-grab select-none active:cursor-grabbing"
+            : undefined
+        }
+      />
       {isDashboard && onRename ? (
         <div
           className={
             editingTitle
-              ? "min-w-0 flex-1"
-              : "dashboard-drag-handle min-w-0 flex-1 cursor-grab select-none active:cursor-grabbing"
+              ? "min-w-0 max-w-full text-center"
+              : "dashboard-drag-handle min-w-0 max-w-full cursor-grab select-none text-center active:cursor-grabbing"
           }
         >
           {editingTitle ? (
-            <div className="inline-grid max-w-[65%] items-center">
+            <div className="inline-grid max-w-full items-center">
               <span
                 aria-hidden="true"
                 className="invisible col-start-1 row-start-1 text-[15px] font-semibold leading-snug whitespace-pre"
@@ -265,7 +303,7 @@ export function ChartCard({
                 }}
                 autoFocus
                 aria-label="Widget title"
-                className="col-start-1 row-start-1 w-full min-w-[8ch] select-text border-0 bg-transparent p-0 text-[15px] font-semibold leading-snug text-foreground outline-none focus:outline-none focus-visible:outline-none"
+                className="col-start-1 row-start-1 w-full min-w-[8ch] select-text border-0 bg-transparent p-0 text-center text-[15px] font-semibold leading-snug text-foreground outline-none focus:outline-none focus-visible:outline-none"
               />
             </div>
           ) : (
@@ -275,20 +313,20 @@ export function ChartCard({
                 setEditingTitle(true);
               }}
               title="Click to rename"
-              className="inline-block max-w-full cursor-text truncate text-[15px] font-semibold leading-snug text-foreground"
+              className="inline-block max-w-full cursor-text truncate text-center text-[15px] font-semibold leading-snug text-foreground"
             >
               {chart.title}
             </h3>
           )}
         </div>
       ) : (
-        <div className="min-w-0">
+        <div className="min-w-0 max-w-full text-center">
           <h3 className="truncate text-[15px] font-semibold leading-snug text-foreground">
             {chart.title}
           </h3>
         </div>
       )}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex shrink-0 items-center justify-self-end gap-1.5">
         {!isDashboard && (
           <AddToDashboardPicker
             chart={chart}
@@ -296,14 +334,29 @@ export function ChartCard({
             secondaryDataset={secondaryDataset}
           />
         )}
-        {chart.type !== "table" && !expanded && (
+        {chart.type !== "table" && chart.type !== "kpi_card" && !expanded && (
           <button
             type="button"
-            onClick={() => setExpanded(true)}
+            onClick={openModal}
             aria-label="Expand visualization"
             className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground opacity-0 group-hover/chart-card:opacity-100 focus-visible:opacity-100 hover:border-primary/50 hover:text-primary motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
           >
             <Maximize2 className="h-3.5 w-3.5" />
+          </button>
+        )}
+        {isDashboard && onDelete && !expanded && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+            aria-label="Delete widget"
+            title="Delete widget"
+            className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground opacity-0 group-hover/chart-card:opacity-100 focus-visible:opacity-100 hover:border-destructive/40 hover:text-destructive motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
           </button>
         )}
       </div>
@@ -322,8 +375,14 @@ export function ChartCard({
       <div
         className={
           isDashboard
-            ? "group/chart-card flex h-full flex-col rounded-xl border border-border bg-card p-4 shadow-xs"
-            : "group/chart-card chart-card-in my-2 rounded-xl border border-border bg-card p-5 shadow-xs"
+            ? cn(
+                "group/chart-card flex h-full flex-col rounded-xl border border-border bg-card shadow-xs",
+                chart.type === "kpi_card" ? "px-3 py-2.5" : "p-3.5",
+              )
+            : cn(
+                "group/chart-card chart-card-in my-2 rounded-xl border border-border bg-card shadow-xs",
+                chart.type === "kpi_card" ? "px-3.5 py-2.5" : "p-4",
+              )
         }
       >
         {header}
@@ -344,19 +403,29 @@ export function ChartCard({
         typeof document !== "undefined" &&
         createPortal(
           <div
-            className="chart-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-foreground/35 p-4 backdrop-blur-xs"
+            className={cn(
+              "fixed inset-0 z-50 flex items-center justify-center bg-foreground/35 p-4 backdrop-blur-xs",
+              closing ? "chart-backdrop-out pointer-events-none" : "chart-backdrop-in",
+            )}
             role="dialog"
             aria-modal="true"
             aria-label={chart.title}
+            onClick={closeModal}
           >
-            <div className="chart-modal-in flex max-h-[90vh] w-full max-w-5xl flex-col rounded-2xl border border-border bg-card p-6 shadow-xl">
+            <div
+              className={cn(
+                "flex max-h-[90vh] w-full max-w-5xl flex-col rounded-2xl border border-border bg-card p-6 shadow-xl",
+                closing ? "chart-modal-out" : "chart-modal-in",
+              )}
+              onClick={(e) => e.stopPropagation()}
+            >
               <div className="mb-3 flex items-start justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">{chart.title}</h3>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setExpanded(false)}
+                  onClick={closeModal}
                   aria-label="Close expanded visualization"
                   className="rounded-lg border border-border bg-secondary/50 p-1.5 text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors"
                 >

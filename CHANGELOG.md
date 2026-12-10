@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-09 23:56 -06:00 — KPI cards, persistent workspace shell, and dashboard/pitch UX polish
+
+### What changed
+- Added deterministic `kpi_card` support across the analyst pipeline and frontend ([backend/agents/graph.py](backend/agents/graph.py), [backend/api/schemas.py](backend/api/schemas.py), [backend/api/visuals.py](backend/api/visuals.py), [kpi-card.tsx](frontend/src/components/charts/kpi-card.tsx)) with inline-editable subtitles persisted via `PATCH /api/v1/dashboards/{id}/widgets/{widget_id}`.
+- Unified Chat and Dashboard under a persistent [workspace-shell.tsx](frontend/src/components/workspace-shell.tsx) so toggling views preserves state, avoids chart re-animation flashes, and keeps the top bar and gradient background consistent.
+- Added widget deletion (`DELETE /api/v1/dashboards/{id}/widgets/{widget_id}`), bounded grid dragging (`bounded: true`), single-click widget selection, skeleton loading states, and invisible scrollbars in [dashboard-view.tsx](frontend/src/components/dashboard/dashboard-view.tsx) and [globals.css](frontend/src/app/globals.css).
+- Fixed pitch chart hover tooltip clipping/layout shift and constrained fullscreen pitch modals with smooth `100ms` exit animations in [pitch-charts.tsx](frontend/src/components/charts/pitch-charts.tsx) and [chart-card.tsx](frontend/src/components/charts/chart-card.tsx).
+
 ## 2026-12-09 13:44 -06:00 — Custom dashboards and chat-only navigation (Closes #18)
 
 - Users can pin charts from Chat to a current, previous, or new dashboard and return to rename dashboards or rearrange and resize widgets.

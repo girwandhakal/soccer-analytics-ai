@@ -215,3 +215,28 @@ class TestVisualContracts(unittest.TestCase):
                 ],
                 [ds],
             )
+
+    def test_infers_and_validates_kpi_card_for_single_row(self) -> None:
+        datasets, charts = build_visual_payload(
+            ["total_goals"],
+            [{"total_goals": 172}],
+            title="Total Goals",
+        )
+        self.assertEqual(len(datasets), 1)
+        self.assertEqual(len(charts), 1)
+        self.assertEqual(charts[0].type, "kpi_card")
+        self.assertEqual(charts[0].y_key, "total_goals")
+
+        with self.assertRaises(ChartValidationError):
+            validate_charts_against_datasets(
+                [
+                    ChartSpec(
+                        id="bad_kpi",
+                        type="kpi_card",
+                        title="Bad KPI",
+                        data_source=datasets[0].id,
+                        y_key="nonexistent",
+                    )
+                ],
+                datasets,
+            )

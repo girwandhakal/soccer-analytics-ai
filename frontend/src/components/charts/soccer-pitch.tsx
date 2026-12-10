@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
 export type PitchMode = "full" | "attacking_half";
 
@@ -27,7 +28,7 @@ export function SoccerPitch({
   return (
     <svg
       viewBox={viewBox}
-      className={`w-full h-auto select-none overflow-hidden rounded-lg ${className}`}
+      className={cn("select-none overflow-hidden rounded-lg", className || "h-auto w-full")}
       role="img"
       aria-label={isHalf ? "Attacking half soccer pitch" : "Full soccer pitch"}
     >

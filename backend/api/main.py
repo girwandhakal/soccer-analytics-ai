@@ -293,6 +293,16 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Dashboard or widget not found")
         return detail
 
+    @app.delete("/api/v1/dashboards/{dashboard_id}/widgets/{widget_id}", response_model=DashboardDetailResponse)
+    def remove_dashboard_widget(
+        dashboard_id: UUID,
+        widget_id: UUID,
+    ) -> DashboardDetailResponse:
+        detail = dashboards.delete_widget(str(dashboard_id), str(widget_id), dsn=app.state.dsn)
+        if detail is None:
+            raise HTTPException(status_code=404, detail="Dashboard or widget not found")
+        return detail
+
     @app.put("/api/v1/dashboards/{dashboard_id}/layout", response_model=DashboardDetailResponse)
     def put_dashboard_layout(
         dashboard_id: UUID,

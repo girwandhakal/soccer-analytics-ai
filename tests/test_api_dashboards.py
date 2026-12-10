@@ -142,6 +142,11 @@ class TestApiDashboards(unittest.TestCase):
         self.assertEqual(renamed_widget.status_code, 200)
         self.assertEqual(renamed_widget.json()["widgets"][0]["chart"]["title"], "Golden Boot Leaders")
 
+        deleted_widget = self.client.delete(f"/api/v1/dashboards/{dash_a_id}/widgets/{w2_id}")
+        self.assertEqual(deleted_widget.status_code, 200)
+        self.assertEqual(len(deleted_widget.json()["widgets"]), 1)
+        self.assertEqual(deleted_widget.json()["widgets"][0]["widget_id"], w1_id)
+
         deleted_b = self.client.delete(f"/api/v1/dashboards/{dash_b_id}")
         self.assertEqual(deleted_b.status_code, 204)
         self.assertEqual(self.client.get(f"/api/v1/dashboards/{dash_b_id}").status_code, 404)

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
-import { SiteNav } from "@/components/site-nav";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -28,9 +27,8 @@ export default function RootLayout({
       lang="en"
       className={`${plusJakartaSans.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="flex min-h-full flex-col bg-background text-foreground">
-        <SiteNav />
-        <main className="min-w-0 flex-1">{children}</main>
+      <body className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+        <main className="min-w-0 flex-1 overflow-hidden">{children}</main>
       </body>
     </html>
   );

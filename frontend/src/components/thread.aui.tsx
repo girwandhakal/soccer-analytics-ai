@@ -127,7 +127,7 @@ const ThreadRoot: FC<{ isEmpty: boolean; autoFocus: boolean }> = ({
 
   return (
     <ThreadPrimitive.Root
-      className="aui-root aui-thread-root flex h-full flex-col bg-background font-sans"
+      className="aui-root aui-thread-root flex h-full flex-col bg-transparent font-sans"
       style={{
         ["--thread-max-width" as string]: "48rem",
       }}
@@ -198,9 +198,6 @@ const ThreadWelcome: FC = () => (
     <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl xl:text-5xl">
       Ask the Data Analyst
     </h1>
-    <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-      Query 2022 World Cup match events, expected goals, passing networks, and player metrics.
-    </p>
   </div>
 );
 

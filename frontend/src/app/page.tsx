@@ -1,5 +1,5 @@
-import { AnalystChat } from "@/components/chat/analyst-chat";
+import { WorkspaceShell } from "@/components/workspace-shell";
 
 export default function HomePage() {
-  return <AnalystChat />;
+  return <WorkspaceShell initialView="chat" />;
 }
