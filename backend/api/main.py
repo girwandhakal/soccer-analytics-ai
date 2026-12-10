@@ -19,6 +19,7 @@ from backend.api.schemas import (
     AddDashboardWidgetRequest,
     ChartSpec,
     ConversationDetailResponse,
+    ConversationSummaryResponse,
     CreateConversationRequest,
     CreateConversationResponse,
     CreateDashboardRequest,
@@ -313,6 +314,53 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Dashboard not found")
         return detail
 
+    @app.get("/api/v1/conversations", response_model=list[ConversationSummaryResponse])
+    def list_conversations() -> list[ConversationSummaryResponse]:
+        with psycopg.connect(resolve_dsn(app.state.dsn), row_factory=dict_row) as conn:
+            rows = conn.execute(
+                """
+                SELECT
+                    c.conversation_id,
+                    c.competition_id,
+                    c.season_id,
+                    c.created_at,
+                    c.updated_at,
+                    COUNT(t.turn_id) FILTER (WHERE t.turn_state = 'completed') AS turn_count,
+                    (
+                        SELECT t2.user_message
+                        FROM ai.conversation_turns t2
+                        WHERE t2.conversation_id = c.conversation_id
+                          AND t2.turn_state = 'completed'
+                        ORDER BY t2.turn_index ASC
+                        LIMIT 1
+                    ) AS first_message
+                FROM ai.conversations c
+                LEFT JOIN ai.conversation_turns t ON t.conversation_id = c.conversation_id
+                GROUP BY c.conversation_id
+                ORDER BY c.updated_at DESC, c.created_at DESC;
+                """
+            ).fetchall()
+
+        summaries: list[ConversationSummaryResponse] = []
+        for r in rows:
+            first_msg = (r["first_message"] or "").strip()
+            if first_msg:
+                title = first_msg[:60].rstrip() + ("..." if len(first_msg) > 60 else "")
+            else:
+                title = "New Chat"
+            summaries.append(
+                ConversationSummaryResponse(
+                    conversation_id=str(r["conversation_id"]),
+                    title=title,
+                    competition_id=int(r["competition_id"]),
+                    season_id=int(r["season_id"]),
+                    turn_count=int(r["turn_count"] or 0),
+                    created_at=r["created_at"].isoformat(),
+                    updated_at=r["updated_at"].isoformat(),
+                )
+            )
+        return summaries
+
     @app.post("/api/v1/conversations", status_code=201, response_model=CreateConversationResponse)
     def create_conversation(body: CreateConversationRequest | None = None) -> CreateConversationResponse:
         req = body or CreateConversationRequest()
@@ -378,6 +426,23 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
             updated_at=conv["updated_at"].isoformat(),
             turns=[_row_to_turn_payload(dict(r)) for r in turn_rows],
         )
+
+    @app.delete("/api/v1/conversations/{conversation_id}", status_code=204)
+    def delete_conversation(conversation_id: UUID) -> Response:
+        conv_str = str(conversation_id)
+        with psycopg.connect(resolve_dsn(app.state.dsn), row_factory=dict_row) as conn:
+            deleted = conn.execute(
+                """
+                DELETE FROM ai.conversations
+                WHERE conversation_id = %s
+                RETURNING conversation_id;
+                """,
+                (conv_str,),
+            ).fetchone()
+            if deleted is None:
+                raise HTTPException(status_code=404, detail="Conversation not found")
+            conn.commit()
+        return Response(status_code=204)
 
     @app.post("/api/v1/conversations/{conversation_id}/turns")
     def post_conversation_turn(conversation_id: UUID, body: TurnRequest) -> StreamingResponse:

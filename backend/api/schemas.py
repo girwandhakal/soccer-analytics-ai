@@ -153,6 +153,16 @@ class TurnResponsePayload(BaseModel):
     created_at: str | None = None
 
 
+class ConversationSummaryResponse(BaseModel):
+    conversation_id: str
+    title: str
+    competition_id: int
+    season_id: int
+    turn_count: int
+    created_at: str
+    updated_at: str
+
+
 class ConversationDetailResponse(BaseModel):
     conversation_id: str
     competition_id: int

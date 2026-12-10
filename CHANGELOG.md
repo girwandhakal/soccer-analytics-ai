@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-10 12:14-06:00 — Add saved analyst chat history (Closes #24)
+
+- Added a collapsible Chat sidebar for starting, reopening, and deleting conversations so earlier World Cup analysis is available after a reload.
+- The existing PostgreSQL conversation records supply titles from the first completed prompt and restore assistant responses, reasoning, and charts when a chat is reopened.
+
 ## 2026-12-10 10:46 -06:00 — Export custom dashboards as downloadable PDFs (Closes #21)
 
 ### What changed
