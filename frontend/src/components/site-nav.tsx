@@ -1,14 +1,15 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
-import { LayoutDashboard, MessageSquare } from "lucide-react";
+import { ArrowLeftRight, LayoutDashboard, MessageSquare } from "lucide-react";
 import { useIsomorphicLayoutEffect } from "@/components/useIsomorphicLayoutEffect";
 import { cn } from "@/lib/utils";
 
-export type WorkspaceView = "chat" | "dashboard";
+export type WorkspaceView = "chat" | "compare" | "dashboard";
 
 const NAV_ITEMS: { view: WorkspaceView; label: string; icon: typeof MessageSquare }[] = [
   { view: "chat", label: "Chat", icon: MessageSquare },
+  { view: "compare", label: "Compare", icon: ArrowLeftRight },
   { view: "dashboard", label: "Dashboard", icon: LayoutDashboard },
 ];
 
@@ -27,6 +28,7 @@ export function NavPills({
   const navRef = useRef<HTMLElement>(null);
   const buttonRefs = useRef<Record<WorkspaceView, HTMLButtonElement | null>>({
     chat: null,
+    compare: null,
     dashboard: null,
   });
   const prevViewRef = useRef<WorkspaceView>(activeView);

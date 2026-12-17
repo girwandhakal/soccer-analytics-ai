@@ -188,6 +188,7 @@ async function renderWidgetContent(
   overflowCharts: OverflowChart[],
 ): Promise<{ subtitle: string | null | undefined; body: Content[] }> {
   const { chart, dataset } = widget;
+  const cohort = chart.cohort_label ? "Cohort: " + chart.cohort_label + " · n = " + chart.cohort_size : null;
 
   if (chart.type === "kpi_card") {
     const subtitle = getKpiContent(chart, dataset).displayedSubtitle;
@@ -197,7 +198,7 @@ async function renderWidgetContent(
 
   if (isPitchChart(chart.type)) {
     const legendH = chart.type === "shot_map" ? 18 : 0;
-    const headerH = estimateHeaderHeight(chart.title, null, innerWidth);
+    const headerH = estimateHeaderHeight(chart.title, cohort, innerWidth);
     const plotH = Math.max(48, innerHeight - headerH - legendH);
     const { dataUrl, aspectRatio } = await renderPitchPng(widget, plotH);
     const drawnH = Math.min(plotH, innerWidth / aspectRatio);
@@ -213,10 +214,10 @@ async function renderWidgetContent(
         text: SHOT_MAP_LEGEND.flatMap(({ label, color }) => [{ text: "● ", color }, `${label}    `]),
       });
     }
-    return { subtitle: null, body };
+    return { subtitle: cohort, body };
   }
 
-  let subtitle = chart.subtitle;
+  let subtitle = cohort ?? chart.subtitle;
   let barWindow: { start: number; end: number } | undefined;
 
   if (isHorizontalBarChart(chart, dataset) && dataset.rows.length > BARS_PER_PAGE) {

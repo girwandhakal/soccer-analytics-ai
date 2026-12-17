@@ -28,10 +28,14 @@ function ShotMapLayer({
   chart,
   dataset,
   onHover,
+  radiusScale,
+  color,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   onHover: (tip: TooltipState) => void;
+  radiusScale?: (x: number) => number;
+  color?: string;
 }) {
   const xKey = chart.x_key ?? "location_x";
   const yKey = chart.y_key ?? "location_y";
@@ -61,7 +65,7 @@ function ShotMapLayer({
         const player = firstInitialLast(String(row[labelKey] ?? ""));
         const minute = row.minute != null ? `${row.minute}'` : "";
         const label = [minute, player].filter(Boolean).join(" ");
-        const radius = rScale(xg);
+        const radius = (radiusScale ?? rScale)(xg);
         const isHovered = hoveredIdx === idx;
 
         return (
@@ -108,7 +112,7 @@ function ShotMapLayer({
               cx={x}
               cy={y}
               r={isHovered ? radius * 1.25 : radius}
-              fill={isGoal ? "#e11d48" : "#0f766e"}
+              fill={color ?? (isGoal ? "#e11d48" : "#0f766e")}
               fillOpacity={isGoal ? 0.88 : 0.42}
               stroke={isHovered ? "#0f172a" : "#ffffff"}
               strokeWidth={isHovered ? 0.55 : 0.35}
@@ -117,6 +121,42 @@ function ShotMapLayer({
         );
       })}
     </g>
+  );
+}
+
+function DualShotMap({ chart, dataset, secondaryDataset, onHover, expanded }: {
+  chart: ChartSpec; dataset: DatasetSpec; secondaryDataset?: DatasetSpec;
+  onHover: (tip: TooltipState) => void; expanded: boolean;
+}) {
+  const datasets = [dataset, secondaryDataset].filter((ds): ds is DatasetSpec => !!ds);
+  const maxXg = Math.max(0.01, ...datasets.flatMap((ds) =>
+    ds.rows.map((row) => num(row[chart.size_key ?? "statsbomb_xg"]))));
+  const scale = d3.scaleSqrt().domain([0, maxXg]).range([1.1, 4.2]).clamp(true);
+  return (
+    <svg viewBox="0 0 176 84" className="h-auto w-full"
+      style={expanded ? { maxWidth: "calc((90vh - 11rem) * 2.095)" } : undefined}
+      role="img" aria-label="Two shot maps with shared xG scale">
+      {datasets.map((ds, idx) => {
+        const x = idx * 90;
+        const goals = ds.rows.filter((row) => row[chart.color_key ?? "outcome_name"] === "Goal").length;
+        const xg = ds.rows.reduce((sum, row) => sum + num(row[chart.size_key ?? "statsbomb_xg"]), 0);
+        return (
+          <g key={ds.id}>
+            <text x={x + 43} y={6} textAnchor="middle" fontSize="4.3" fontWeight="700"
+              textLength={(chart.comparison_labels?.[idx]?.length ?? 0) > 19 ? 80 : undefined}
+              lengthAdjust="spacingAndGlyphs"
+              fill={idx === 0 ? "#0f766e" : "#e11d48"}>{chart.comparison_labels?.[idx] ?? ds.title}</text>
+            <text x={x + 43} y={12} textAnchor="middle" fontSize="3.2" fill="#526075">
+              {ds.rows.length} shots · {goals} goals · {xg.toFixed(2)} xG
+            </text>
+            <SoccerPitch mode="attacking_half" x={x} y={16} width={86} height={65} className="overflow-visible">
+              <ShotMapLayer chart={chart} dataset={ds} onHover={onHover} radiusScale={scale}
+                color={idx === 0 ? "#0f766e" : "#e11d48"} />
+            </SoccerPitch>
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
@@ -369,7 +409,7 @@ export const SHOT_MAP_LEGEND = [
 ];
 
 export function isPitchChart(type: ChartSpec["type"]) {
-  return type === "shot_map" || type === "pass_network" ||
+  return type === "shot_map" || type === "dual_shot_map" || type === "pass_network" ||
     type === "pitch_heatmap" || type === "pass_sonar";
 }
 
@@ -401,7 +441,10 @@ export function PitchChart({
               : "mx-auto max-w-2xl"
         }
       >
-        <SoccerPitch
+        {chart.type === "dual_shot_map" ? (
+          <DualShotMap chart={chart} dataset={dataset} secondaryDataset={secondaryDataset}
+            onHover={setTooltip} expanded={expanded} />
+        ) : <SoccerPitch
           mode={pitchMode}
           className={
             expanded
@@ -428,7 +471,7 @@ export function PitchChart({
           {chart.type === "pass_sonar" && (
             <PassSonarLayer chart={chart} dataset={dataset} onHover={setTooltip} />
           )}
-        </SoccerPitch>
+        </SoccerPitch>}
       </div>
 
       {tooltip &&

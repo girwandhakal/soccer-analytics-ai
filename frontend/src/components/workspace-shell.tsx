@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AnalystChat } from "@/components/chat/analyst-chat";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
+import { CompareView } from "@/components/compare/compare-view";
 import { NavPills, type WorkspaceView } from "@/components/site-nav";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +12,8 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
 
   useEffect(() => {
     const onPopState = () => {
-      setView(window.location.pathname.startsWith("/dashboard") ? "dashboard" : "chat");
+      setView(window.location.pathname.startsWith("/dashboard") ? "dashboard" :
+        window.location.pathname.startsWith("/compare") ? "compare" : "chat");
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -19,7 +21,7 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
 
   const switchView = useCallback((next: WorkspaceView) => {
     setView(next);
-    const targetPath = next === "dashboard" ? "/dashboard" : "/";
+    const targetPath = next === "chat" ? "/" : "/" + next;
     if (window.location.pathname !== targetPath) {
       window.history.pushState(null, "", targetPath);
     }
@@ -41,6 +43,13 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
         )}
       >
         <AnalystChat />
+      </div>
+
+      <div
+        aria-hidden={view !== "compare"}
+        className={cn("absolute inset-0", view === "compare" ? "z-10" : "pointer-events-none z-0 invisible")}
+      >
+        {view === "compare" && <CompareView />}
       </div>
 
       <div

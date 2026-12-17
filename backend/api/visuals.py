@@ -140,11 +140,16 @@ def validate_charts_against_datasets(
         elif chart.type in {"radar_chart", "pizza_chart"}:
             _require_key(chart.category_key, "category_key")
             _check_keys(chart.value_keys, "value_keys", require_non_empty=True)
+            if chart.benchmark_values and (
+                len(chart.benchmark_values) != len(chart.value_keys)
+                or any(not 0 <= value <= 100 for value in chart.benchmark_values)
+            ):
+                raise ChartValidationError(f"Chart '{chart.id}' has an invalid percentile benchmark.")
         elif chart.type == "heatmap_matrix":
             _require_key(chart.x_key, "x_key")
             _require_key(chart.y_key, "y_key")
             _require_key(chart.color_key or chart.weight_key, "color_key")
-        elif chart.type == "shot_map":
+        elif chart.type in {"shot_map", "dual_shot_map"}:
             _require_key(chart.x_key, "x_key")
             _require_key(chart.y_key, "y_key")
             for opt_field, opt_val in (
@@ -156,6 +161,14 @@ def validate_charts_against_datasets(
                 ("category_key", chart.category_key),
             ):
                 _optional_key(opt_val, opt_field)
+            if chart.type == "dual_shot_map":
+                second = dataset_map.get(chart.secondary_data_source or "")
+                if second is None or len(chart.comparison_labels) != 2:
+                    raise ChartValidationError(f"Chart '{chart.id}' requires a second shot dataset and two labels.")
+                second_keys = {col.key for col in second.columns}
+                for key in (chart.x_key, chart.y_key, chart.size_key, chart.color_key, chart.label_key):
+                    if key and key not in second_keys:
+                        raise ChartValidationError(f"Chart '{chart.id}' is missing '{key}' in its second dataset.")
         elif chart.type == "pass_network":
             _require_key(chart.x_key, "x_key")
             _require_key(chart.y_key, "y_key")

@@ -398,6 +398,11 @@ export function ChartCard({
         }
       >
         {header}
+        {chart.cohort_label && (
+          <p className="mb-2 text-center text-xs text-muted-foreground">
+            Cohort: {chart.cohort_label} · n = {chart.cohort_size}
+          </p>
+        )}
         <div
           className={
             isDashboard
@@ -434,6 +439,9 @@ export function ChartCard({
               <div className="mb-3 flex items-start justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-semibold text-foreground">{chart.title}</h3>
+                  {chart.cohort_label && <p className="text-xs text-muted-foreground">
+                    Cohort: {chart.cohort_label} · n = {chart.cohort_size}
+                  </p>}
                 </div>
                 <button
                   type="button"

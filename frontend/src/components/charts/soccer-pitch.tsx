@@ -16,10 +16,18 @@ export function SoccerPitch({
   mode = "full",
   children,
   className = "",
+  x,
+  y,
+  width,
+  height,
 }: {
   mode?: PitchMode;
   children?: ReactNode;
   className?: string;
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
 }) {
   const isHalf = mode === "attacking_half";
   // Orient attacking_half vertically (goal at top) so the 80x60 half-pitch
@@ -29,6 +37,7 @@ export function SoccerPitch({
 
   return (
     <svg
+      x={x} y={y} width={width} height={height}
       viewBox={viewBox}
       className={cn("select-none overflow-hidden rounded-lg", className || "h-auto w-full")}
       role="img"

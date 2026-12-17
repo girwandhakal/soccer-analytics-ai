@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from backend.agents.cost import TokenCostTracker, estimate_cost_usd
+from backend.agents.comparison import run_comparison_tool
 from backend.agents.state import AnalystState
 from backend.api.schemas import ChartSpec, DatasetSpec, VisualPlan
 from backend.api.visuals import (
@@ -42,7 +43,7 @@ DEFAULT_MODEL = "gpt-6-luna"
 
 
 class TurnPlan(BaseModel):
-    intent: Literal["quantitative_sql", "spatial_analysis", "clarification", "unanswerable"] = Field(
+    intent: Literal["quantitative_sql", "spatial_analysis", "comparison", "clarification", "unanswerable"] = Field(
         description=(
             "Use spatial_analysis for shot maps, passing networks, xG race timelines, or pitch heatmaps; "
             "quantitative_sql for general 2022 World Cup rankings, comparisons, or SQL questions; "
@@ -285,7 +286,8 @@ def _plan_and_resolve(
         "and whether a tournament stage filter is requested.\n"
         "Use intent='spatial_analysis' and populate spatial_tools when the user explicitly asks for a "
         "shot map, passing network, xG race/timeline for a match, or pitch/territory heatmap.\n"
-        "Use intent='quantitative_sql' for all other data questions, rankings, comparisons, and rate queries.\n"
+        "Use intent='comparison' for a head-to-head comparison of two named players or two named teams, "
+        "including their shot maps. Use 'quantitative_sql' for other data questions and rankings.\n"
         "Mark intent='unanswerable' only if the question is unrelated to 2022 World Cup match/player/team data "
         "or asks for unsupported predictions/external facts.\n\n"
         f"Recent conversation:\n{_format_history(state.get('history', []))}\n\n"
@@ -400,11 +402,18 @@ def _plan_and_resolve(
             "answer_markdown": msg,
         }
 
-    resolved_intent = (
-        "spatial_analysis"
-        if plan.intent == "spatial_analysis" and plan.spatial_tools
-        else "quantitative_sql"
+    head_to_head = plan.intent == "comparison" or bool(
+        re.search(r"\b(compare|versus|vs\.?|head.to.head)\b", state["user_message"], re.IGNORECASE)
     )
+    if head_to_head and ((len(players_out) == 2 and not teams_out) or
+                         (len(teams_out) == 2 and not players_out)):
+        resolved_intent = "comparison"
+    else:
+        resolved_intent = (
+            "spatial_analysis"
+            if plan.intent == "spatial_analysis" and plan.spatial_tools
+            else "quantitative_sql"
+        )
     return {
         **usage_updates,
         "intent": resolved_intent,
@@ -922,6 +931,8 @@ def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
 
 
 def _route_after_plan(state: AnalystState) -> str:
+    if state.get("intent") == "comparison":
+        return "run_comparison"
     if state.get("intent") == "spatial_analysis":
         return "run_spatial_tools"
     if state.get("intent") == "quantitative_sql":
@@ -945,6 +956,7 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     graph.add_node("load_session", lambda s: _load_session(s, dsn))
     graph.add_node("plan_and_resolve", lambda s: _plan_and_resolve(s, model, dsn))
     graph.add_node("run_spatial_tools", lambda s: _run_spatial_tools(s, dsn))
+    graph.add_node("run_comparison", lambda s: run_comparison_tool(s, dsn))
     graph.add_node("generate_sql", lambda s: _generate_sql(s, model))
     graph.add_node("execute_sql", lambda s: _execute_sql(s, dsn))
     graph.add_node("handle_failure", _handle_failure)
@@ -958,11 +970,17 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
         _route_after_plan,
         {
             "run_spatial_tools": "run_spatial_tools",
+            "run_comparison": "run_comparison",
             "generate_sql": "generate_sql",
             "save_turn": "save_turn",
         },
     )
     graph.add_edge("run_spatial_tools", "synthesize_answer")
+    graph.add_conditional_edges(
+        "run_comparison",
+        lambda s: "save_turn" if s.get("status") == "unanswerable" else "synthesize_answer",
+        {"save_turn": "save_turn", "synthesize_answer": "synthesize_answer"},
+    )
     graph.add_edge("generate_sql", "execute_sql")
     graph.add_conditional_edges(
         "execute_sql",

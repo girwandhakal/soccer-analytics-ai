@@ -15,10 +15,12 @@ import psycopg
 from psycopg.rows import dict_row
 
 from backend.agents.graph import build_analyst_graph
-from backend.api import dashboards, explorers, recommendations
+from backend.api import comparisons, dashboards, explorers, recommendations
 from backend.api.schemas import (
     AddDashboardWidgetRequest,
     ChartSpec,
+    ComparisonRequest,
+    ComparisonResponse,
     ConversationDetailResponse,
     ConversationSummaryResponse,
     CreateConversationRequest,
@@ -242,6 +244,19 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
     def get_editions() -> dict[str, Any]:
         items = explorers.list_editions(dsn=app.state.dsn)
         return {"items": items, "total": len(items)}
+
+    @app.get("/api/v1/compare/entities")
+    def get_comparison_entities(search: str = "") -> dict[str, Any]:
+        return comparisons.list_entities(search, dsn=app.state.dsn)
+
+    @app.post("/api/v1/compare", response_model=ComparisonResponse)
+    def post_comparison(body: ComparisonRequest) -> ComparisonResponse:
+        try:
+            return comparisons.run_comparison(body, dsn=app.state.dsn)
+        except comparisons.ComparisonNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     @app.get("/api/v1/dashboards", response_model=list[DashboardSummaryResponse])
     def get_dashboards() -> list[DashboardSummaryResponse]:

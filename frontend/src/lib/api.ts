@@ -10,6 +10,7 @@ export type ChartType =
   | "pizza_chart"
   | "heatmap_matrix"
   | "shot_map"
+  | "dual_shot_map"
   | "pass_network"
   | "pitch_heatmap"
   | "pass_sonar"
@@ -74,7 +75,52 @@ export type ChartSpec = {
   reference_lines?: ReferenceLine[];
   pitch_mode?: "full" | "attacking_half" | null;
   layout?: "full" | "half";
+  benchmark_values?: number[];
+  cohort_label?: string | null;
+  cohort_size?: number | null;
+  comparison_labels?: string[];
 };
+
+export type ComparisonMode = "player" | "team";
+export type StageScope = "all" | "group" | "knockout";
+export type ComparisonPlayer = {
+  player_id: number; player_name: string; team_name: string;
+  role_bucket: string | null; minutes_played: number;
+};
+export type ComparisonTeam = { team_id: number; team_name: string; matches_played: number };
+export type ComparisonEntities = { players: ComparisonPlayer[]; teams: ComparisonTeam[] };
+export type ComparisonRequest = {
+  mode: ComparisonMode; entity_a_id: number; entity_b_id: number;
+  stage_scope: StageScope; role_bucket: string | null; min_minutes: number;
+};
+export type ComparisonDeltaMetric = {
+  key: string; label: string; unit: string; value_a: number | null; value_b: number | null;
+  delta: number | null; pct_diff: number | null; cohort_avg: number | null;
+};
+export type ComparisonResponse = {
+  entity_a: ComparisonEntity;
+  entity_b: ComparisonEntity;
+  cohort_label: string; cohort_size: number;
+  benchmark: { cohort_label: string; cohort_size: number; means: Record<string, number | null>; medians: Record<string, number | null> };
+  deltas: ComparisonDeltaMetric[]; shots_a: DatasetSpec; shots_b: DatasetSpec;
+  cohort_scatter: DatasetSpec; datasets: DatasetSpec[]; charts: ChartSpec[];
+};
+
+export type ComparisonEntity = {
+  entity_id: number; entity_name: string; team_name: string; role_bucket: string | null;
+  matches_played: number; minutes_played: number; eligible: boolean;
+  totals: Record<string, number>; per90: Record<string, number | null>; percentiles: Record<string, number | null>;
+};
+
+export function fetchComparisonEntities(search = "", signal?: AbortSignal) {
+  return apiFetch<ComparisonEntities>("/api/v1/compare/entities?" + new URLSearchParams({ search }), { signal });
+}
+
+export function runComparison(request: ComparisonRequest, signal?: AbortSignal) {
+  return apiFetch<ComparisonResponse>("/api/v1/compare", {
+    method: "POST", body: JSON.stringify(request), signal,
+  });
+}
 
 export interface ReasoningStep {
   step: string;
