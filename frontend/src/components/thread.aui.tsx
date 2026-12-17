@@ -136,7 +136,7 @@ const ThreadRoot: FC<ComposerProps & { isEmpty: boolean }> = ({
     <ThreadPrimitive.Root
       className="aui-root aui-thread-root flex h-full flex-col bg-transparent font-sans"
       style={{
-        ["--thread-max-width" as string]: "48rem",
+        ["--thread-max-width" as string]: "46rem",
       }}
     >
       <ThreadPrimitive.Viewport
@@ -145,12 +145,12 @@ const ThreadRoot: FC<ComposerProps & { isEmpty: boolean }> = ({
       >
         <div
           className={cn(
-            "mx-auto w-full flex-1",
-            isEmpty ? "chat-start" : "flex max-w-(--thread-max-width) flex-col px-4 pt-6",
+            "mx-auto flex w-full flex-1 flex-col",
+            isEmpty ? "chat-start" : "max-w-(--thread-max-width) px-4 pt-6",
           )}
         >
           <AuiIf condition={isNewChatView}>
-            <div className="chat-pitch" aria-hidden="true">
+            <div className="chat-pitch-strip" aria-hidden="true">
               <div className="chat-pitch-lines"><span /></div>
             </div>
             <Welcome />
@@ -165,7 +165,8 @@ const ThreadRoot: FC<ComposerProps & { isEmpty: boolean }> = ({
           <ThreadPrimitive.ViewportFooter
             className={cn(
               "flex flex-col gap-3 overflow-visible",
-              !isEmpty && "sticky bottom-0 mt-auto bg-background pt-2 pb-6",
+              !isEmpty &&
+                "sticky bottom-0 mt-auto bg-gradient-to-t from-background via-background via-80% to-background/0 pt-6 pb-5",
             )}
           >
             <ThreadScrollToBottom />
@@ -192,7 +193,7 @@ const ThreadScrollToBottom: FC = () => (
       <TooltipIconButton
         tooltip="Scroll to bottom"
         variant="outline"
-        className="absolute -top-11 z-10 self-center rounded-full border bg-card p-2 shadow-sm disabled:invisible motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
+        className="absolute -top-11 z-10 self-center rounded-full border border-input bg-card p-2 text-foreground hover:border-foreground hover:ring-1 hover:ring-foreground disabled:invisible motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:-translate-y-0.5 motion-safe:active:scale-95"
       />
     }
   >
@@ -202,14 +203,14 @@ const ThreadScrollToBottom: FC = () => (
 
 const ThreadWelcome: FC = () => (
   <div className="chat-start-heading">
-    <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl xl:text-5xl">
+    <h1 className="text-3xl font-semibold tracking-tight text-foreground sm:text-4xl">
       Ask the Data Analyst
     </h1>
   </div>
 );
 
 const ThreadSuggestions: FC = () => (
-  <div className="flex flex-col gap-2">
+  <div className="grid gap-2 sm:grid-cols-2">
     <ThreadPrimitive.Suggestions>
       {() => <ThreadSuggestionItem />}
     </ThreadPrimitive.Suggestions>
@@ -222,12 +223,12 @@ const ThreadSuggestionItem: FC = () => (
     render={
       <button
         type="button"
-        className="chat-suggestion-in group flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-border/80 bg-card/85 px-3.5 py-2.5 text-left font-sans text-sm text-foreground shadow-2xs hover:border-primary/40 hover:bg-card motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.99]"
+        className="chat-suggestion-in group flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border border-border bg-card px-3.5 py-2.5 text-left font-sans text-[13px] leading-snug text-foreground hover:border-foreground hover:font-medium hover:ring-1 hover:ring-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.99]"
       />
     }
   >
     <SuggestionPrimitive.Title />
-    <ArrowUpRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-hover:text-primary motion-safe:transition-transform group-hover:motion-safe:-translate-y-0.5 group-hover:motion-safe:translate-x-0.5" />
+    <ArrowUpRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground motion-safe:transition-transform group-hover:motion-safe:-translate-y-0.5 group-hover:motion-safe:translate-x-0.5" />
   </SuggestionPrimitive.Trigger>
 );
 
@@ -279,7 +280,7 @@ const Composer: FC<ComposerProps> = ({ autoFocus, recommendation }) => {
   const typedRecommendation = useTypedRecommendation(recommendation);
   return (
     <ComposerPrimitive.Root className="relative flex w-full flex-col">
-      <div className="flex w-full flex-col gap-2 rounded-2xl border border-border/80 bg-secondary/45 p-2.5 motion-safe:transition-[background-color,box-shadow] motion-safe:duration-200 focus-within:bg-card focus-within:shadow-[0_10px_28px_-6px_rgba(15,23,42,0.10),0_2px_8px_-2px_rgba(15,23,42,0.05)]">
+      <div className="flex w-full flex-col gap-2 rounded-2xl border border-input bg-secondary/75 p-2.5 motion-safe:transition-[background-color,border-color,box-shadow] motion-safe:duration-200 focus-within:border-foreground focus-within:bg-card focus-within:ring-1 focus-within:ring-foreground focus-within:shadow-[0_10px_28px_-8px_rgba(10,10,10,0.12)]">
         <ComposerPrimitive.Input
           placeholder={recommendation ? typedRecommendation : "Ask about the World Cup…"}
           onKeyDown={(event) => {
@@ -290,7 +291,7 @@ const Composer: FC<ComposerProps> = ({ autoFocus, recommendation }) => {
             event.preventDefault();
             aui.composer().setText(recommendation);
           }}
-          className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 font-sans text-base leading-6 text-foreground placeholder:text-muted-foreground/65 focus:placeholder:text-muted-foreground/45 outline-none focus-visible:outline-none"
+          className="max-h-40 min-h-10 w-full resize-none bg-transparent px-1.5 py-1 font-sans text-base leading-6 text-foreground placeholder:text-muted-foreground/70 focus:placeholder:text-muted-foreground/45 outline-none focus-visible:outline-none"
           rows={1}
           autoFocus={autoFocus}
           enterKeyHint="send"
@@ -306,7 +307,7 @@ const Composer: FC<ComposerProps> = ({ autoFocus, recommendation }) => {
                     type="button"
                     variant="default"
                     size="icon"
-                    className="size-9 rounded-xl bg-primary text-primary-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-[1.04] motion-safe:active:scale-95 hover:bg-primary/90"
+                    className="size-9 rounded-xl bg-primary text-primary-foreground motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-[1.04] motion-safe:active:scale-95 hover:bg-primary/85"
                     aria-label="Send message"
                     title="Send"
                   />
@@ -474,7 +475,7 @@ const UserMessage: FC = () => (
     className="chat-message-in grid grid-cols-[minmax(48px,1fr)_auto] justify-items-end"
     data-role="user"
   >
-    <div className="col-start-2 max-w-xl rounded-2xl rounded-tr-xs bg-primary px-4 py-2.5 font-sans text-sm text-primary-foreground shadow-xs wrap-break-word">
+    <div className="col-start-2 max-w-xl rounded-2xl rounded-tr-xs bg-foreground px-4 py-2.5 font-sans text-sm text-background wrap-break-word">
       <MessagePrimitive.Parts />
     </div>
   </MessagePrimitive.Root>

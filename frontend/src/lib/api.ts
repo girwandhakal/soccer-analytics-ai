@@ -493,15 +493,68 @@ export function subscribeToChatRecommendations(
   };
 }
 
-export async function listDashboards(): Promise<DashboardSummary[]> {
-  return apiFetch<DashboardSummary[]>("/api/v1/dashboards");
+let dashboardsCache: DashboardSummary[] | null = null;
+let dashboardsInflight: Promise<DashboardSummary[]> | null = null;
+const dashboardCacheListeners = new Set<(dashboards: DashboardSummary[]) => void>();
+
+function setDashboardsCache(next: DashboardSummary[]) {
+  dashboardsCache = next;
+  for (const listener of dashboardCacheListeners) {
+    listener(next);
+  }
+}
+
+export function getCachedDashboards(): DashboardSummary[] | null {
+  return dashboardsCache;
+}
+
+export function subscribeDashboardsCache(
+  listener: (dashboards: DashboardSummary[]) => void,
+): () => void {
+  dashboardCacheListeners.add(listener);
+  return () => {
+    dashboardCacheListeners.delete(listener);
+  };
+}
+
+export async function listDashboards(options?: { force?: boolean }): Promise<DashboardSummary[]> {
+  if (!options?.force && dashboardsInflight) {
+    return dashboardsInflight;
+  }
+  const request = apiFetch<DashboardSummary[]>("/api/v1/dashboards")
+    .then((data) => {
+      setDashboardsCache(data);
+      return data;
+    })
+    .finally(() => {
+      if (dashboardsInflight === request) {
+        dashboardsInflight = null;
+      }
+    });
+  dashboardsInflight = request;
+  return request;
 }
 
 export async function createDashboard(title = "Untitled Dashboard"): Promise<DashboardDetail> {
-  return apiFetch<DashboardDetail>("/api/v1/dashboards", {
+  const created = await apiFetch<DashboardDetail>("/api/v1/dashboards", {
     method: "POST",
     body: JSON.stringify({ title }),
   });
+  if (dashboardsCache !== null) {
+    const summary: DashboardSummary = {
+      dashboard_id: created.dashboard_id,
+      title: created.title,
+      is_current: created.is_current,
+      widget_count: created.widgets?.length ?? 0,
+      created_at: created.created_at,
+      updated_at: created.updated_at,
+    };
+    setDashboardsCache([
+      summary,
+      ...dashboardsCache.map((d) => ({ ...d, is_current: false })),
+    ]);
+  }
+  return created;
 }
 
 export async function getCurrentDashboard(): Promise<DashboardDetail> {
@@ -516,16 +569,25 @@ export async function updateDashboardTitle(
   dashboardId: string,
   title: string,
 ): Promise<DashboardSummary> {
-  return apiFetch<DashboardSummary>(`/api/v1/dashboards/${dashboardId}`, {
+  const updated = await apiFetch<DashboardSummary>(`/api/v1/dashboards/${dashboardId}`, {
     method: "PATCH",
     body: JSON.stringify({ title }),
   });
+  if (dashboardsCache !== null) {
+    setDashboardsCache(
+      dashboardsCache.map((d) => (d.dashboard_id === dashboardId ? updated : d)),
+    );
+  }
+  return updated;
 }
 
 export async function deleteDashboard(dashboardId: string): Promise<void> {
   await apiFetch<void>(`/api/v1/dashboards/${dashboardId}`, {
     method: "DELETE",
   });
+  if (dashboardsCache !== null) {
+    setDashboardsCache(dashboardsCache.filter((d) => d.dashboard_id !== dashboardId));
+  }
 }
 
 export async function addDashboardWidget(

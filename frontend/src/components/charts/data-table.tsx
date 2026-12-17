@@ -14,14 +14,14 @@ function formatCell(value: unknown, type: string): string {
 
 export function DataTable({ dataset }: { dataset: DatasetSpec }) {
   return (
-    <div className="overflow-x-auto rounded-md border border-border bg-background">
+    <div className="overflow-x-auto rounded-lg border border-border bg-card">
       <table className="w-full border-collapse text-left text-sm">
         <thead>
-          <tr className="border-b border-border bg-card">
+          <tr className="border-b border-border bg-secondary">
             {dataset.columns.map((col) => (
               <th
                 key={col.key}
-                className="px-3 py-2 text-xs font-medium text-muted-foreground whitespace-nowrap"
+                className="px-3 py-2 text-xs font-semibold text-foreground whitespace-nowrap"
               >
                 {col.label}
                 {col.unit ? ` (${col.unit})` : ""}
@@ -33,7 +33,7 @@ export function DataTable({ dataset }: { dataset: DatasetSpec }) {
           {dataset.rows.map((row, idx) => (
             <tr
               key={idx}
-              className="border-b border-border/60 last:border-b-0 hover:bg-card/60"
+              className="border-b border-border/60 last:border-b-0 hover:bg-secondary/60"
             >
               {dataset.columns.map((col) => {
                 const isNumeric =

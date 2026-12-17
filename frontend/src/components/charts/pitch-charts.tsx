@@ -133,23 +133,24 @@ function DualShotMap({ chart, dataset, secondaryDataset, onHover, expanded }: {
     ds.rows.map((row) => num(row[chart.size_key ?? "statsbomb_xg"]))));
   const scale = d3.scaleSqrt().domain([0, maxXg]).range([1.1, 4.2]).clamp(true);
   return (
-    <svg viewBox="0 0 176 84" className="h-auto w-full"
-      style={expanded ? { maxWidth: "calc((90vh - 11rem) * 2.095)" } : undefined}
+    <svg viewBox="0 0 176 76" className="h-auto w-full"
+      style={expanded ? { maxWidth: "calc((90vh - 11rem) * 2.315)" } : undefined}
       role="img" aria-label="Two shot maps with shared xG scale">
       {datasets.map((ds, idx) => {
         const x = idx * 90;
-        const goals = ds.rows.filter((row) => row[chart.color_key ?? "outcome_name"] === "Goal").length;
-        const xg = ds.rows.reduce((sum, row) => sum + num(row[chart.size_key ?? "statsbomb_xg"]), 0);
         return (
           <g key={ds.id}>
-            <text x={x + 43} y={6} textAnchor="middle" fontSize="4.3" fontWeight="700"
-              textLength={(chart.comparison_labels?.[idx]?.length ?? 0) > 19 ? 80 : undefined}
-              lengthAdjust="spacingAndGlyphs"
-              fill={idx === 0 ? "#0f766e" : "#e11d48"}>{chart.comparison_labels?.[idx] ?? ds.title}</text>
-            <text x={x + 43} y={12} textAnchor="middle" fontSize="3.2" fill="#526075">
-              {ds.rows.length} shots · {goals} goals · {xg.toFixed(2)} xG
+            <text
+              x={x + 43}
+              y={5.5}
+              textAnchor="middle"
+              fontSize="3.3"
+              fontWeight="700"
+              fill={idx === 0 ? "#0f766e" : "#e11d48"}
+            >
+              {chart.comparison_labels?.[idx] ?? ds.title}
             </text>
-            <SoccerPitch mode="attacking_half" x={x} y={16} width={86} height={65} className="overflow-visible">
+            <SoccerPitch mode="attacking_half" x={x} y={9} width={86} height={65} className="overflow-visible">
               <ShotMapLayer chart={chart} dataset={ds} onHover={onHover} radiusScale={scale}
                 color={idx === 0 ? "#0f766e" : "#e11d48"} />
             </SoccerPitch>
@@ -438,7 +439,9 @@ export function PitchChart({
             ? "mx-auto flex max-w-4xl items-center justify-center"
             : fillContainer
               ? "flex min-h-0 w-full flex-1 items-center justify-center"
-              : "mx-auto max-w-2xl"
+              : chart.type === "dual_shot_map"
+                ? "mx-auto w-full max-w-3xl"
+                : "mx-auto max-w-2xl"
         }
       >
         {chart.type === "dual_shot_map" ? (
@@ -496,9 +499,8 @@ export function PitchChart({
           document.body,
         )}
 
-      {/* Compact legend */}
-      <div className="mt-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-        {chart.type === "shot_map" ? (
+      {chart.type === "shot_map" && (
+        <div className="mt-2 flex min-h-7 flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-3">
             {SHOT_MAP_LEGEND.map(({ label, color, opacity }) => (
               <span key={label} className="inline-flex items-center gap-1.5">
@@ -507,10 +509,8 @@ export function PitchChart({
               </span>
             ))}
           </div>
-        ) : (
-          <span />
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

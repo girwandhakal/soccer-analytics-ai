@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-17 00:19-06:00 — Match and player comparison mode (Closes #29)
+
+- Added a comparison workbench for players and teams, with stage and cohort controls, per-90 differences, and charts that can be pinned to dashboards.
+- Added weighted comparison rates and dynamic percentile benchmarks. Paired shot maps share an xG scale, and radar and pizza charts show the cohort benchmark.
+- Routed head-to-head questions in Analyst Chat to comparison visuals and refined the workspace typography, controls, and metric cards for easier scanning.
+
 ## 2026-12-16 20:24-06:00 — Dashboard & chart UX polish, vertical shot map, and hold-to-delete
 
 ### What changed

@@ -28,7 +28,7 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden">
+    <div className="relative h-full w-full overflow-hidden bg-background">
       <div className="pointer-events-none fixed top-0 right-0 z-40 flex h-14 items-center pr-3 sm:pr-5">
         <div className="pointer-events-auto">
           <NavPills activeView={view} onSelect={switchView} />
