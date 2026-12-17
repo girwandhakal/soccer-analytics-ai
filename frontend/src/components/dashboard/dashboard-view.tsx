@@ -14,8 +14,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Trash2,
 } from "lucide-react";
+import { HoldToDeleteButton } from "@/components/hold-to-delete-button";
 import { ChartSkeleton } from "@/components/charts/chart-card";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
 import { isPitchChart } from "@/components/charts/pitch-charts";
@@ -35,7 +35,7 @@ import {
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { DashboardExportButton } from "./dashboard-export-button";
-import { getPdfPageBreakY } from "./dashboard-pdf-layout";
+import { getPdfPageBreaks } from "./dashboard-pdf-layout";
 
 const RADIAL_TYPES = new Set<ChartType>([
   "pie_chart",
@@ -65,6 +65,11 @@ export function DashboardView({
   const [titleDraft, setTitleDraft] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [loading, setLoading] = useState(true);
+  const [switchingSkeletonCount, setSwitchingSkeletonCount] = useState<number | null>(null);
+  const [skeletonCount, setSkeletonCount] = useState(2);
+  const [skeletonVisible, setSkeletonVisible] = useState(true);
+  const [skeletonFading, setSkeletonFading] = useState(false);
+  const handoffTimerRef = useRef<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [movableWidgetId, setMovableWidgetId] = useState<string | null>(null);
@@ -99,6 +104,24 @@ export function DashboardView({
     }
   }, []);
 
+  const beginSkeletonHandoff = useCallback(() => {
+    if (handoffTimerRef.current !== null) {
+      window.clearTimeout(handoffTimerRef.current);
+    }
+    // Wait two animation frames so GridLayout and ECharts finish their first
+    // measured paint underneath before crossfading the skeleton away.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        setSkeletonFading(true);
+      });
+    });
+    handoffTimerRef.current = window.setTimeout(() => {
+      setSkeletonVisible(false);
+      setSkeletonFading(false);
+      handoffTimerRef.current = null;
+    }, 280);
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     Promise.all([listDashboards(), getCurrentDashboard()])
@@ -114,10 +137,16 @@ export function DashboardView({
         setError(err instanceof Error ? err.message : "Failed to load dashboards");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          beginSkeletonHandoff();
+        }
       });
     return () => {
       cancelled = true;
+      if (handoffTimerRef.current !== null) {
+        window.clearTimeout(handoffTimerRef.current);
+      }
     };
   }, []);
 
@@ -148,15 +177,31 @@ export function DashboardView({
   }, [movableWidgetId]);
 
   const selectDashboard = async (dashboardId: string) => {
+    if (active?.dashboard_id === dashboardId) return;
+    if (handoffTimerRef.current !== null) {
+      window.clearTimeout(handoffTimerRef.current);
+      handoffTimerRef.current = null;
+    }
+    const targetCount = Math.min(
+      Math.max(dashboards.find((d) => d.dashboard_id === dashboardId)?.widget_count ?? 2, 2),
+      4,
+    );
+    setSkeletonCount(targetCount);
+    setSkeletonVisible(true);
+    setSkeletonFading(false);
+    setSwitchingSkeletonCount(targetCount);
     setBusy(true);
     setError(null);
     try {
       const detail = await getDashboard(dashboardId);
       setActive(detail);
       setTitleDraft(detail.title);
+      beginSkeletonHandoff();
     } catch (err) {
+      setSkeletonVisible(false);
       setError(err instanceof Error ? err.message : "Failed to load dashboard");
     } finally {
+      setSwitchingSkeletonCount(null);
       setBusy(false);
     }
   };
@@ -246,8 +291,8 @@ export function DashboardView({
     });
   }, [active]);
 
-  const pageBreakY = useMemo(
-    () => (active ? getPdfPageBreakY(active.widgets) : null),
+  const pageBreaks = useMemo(
+    () => (active ? getPdfPageBreaks(active.widgets) : []),
     [active],
   );
 
@@ -438,19 +483,11 @@ export function DashboardView({
                       >
                         {d.title}
                       </button>
-                      <button
-                        type="button"
+                      <HoldToDeleteButton
+                        title={d.title}
                         disabled={busy}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteDashboard(d.dashboard_id);
-                        }}
-                        aria-label={`Delete ${d.title}`}
-                        title={`Delete ${d.title}`}
-                        className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:text-destructive disabled:pointer-events-none motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-110 motion-safe:active:scale-90"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                        onConfirm={() => handleDeleteDashboard(d.dashboard_id)}
+                      />
                     </div>
                   );
                 })
@@ -527,13 +564,8 @@ export function DashboardView({
             </p>
           )}
 
-          <div ref={containerRef} className="w-full">
-            {loading ? (
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2" aria-label="Loading dashboard">
-                <ChartSkeleton label="Loading chart..." />
-                <ChartSkeleton label="Loading chart..." />
-              </div>
-            ) : !active || active.widgets.length === 0 ? (
+          <div ref={containerRef} className="relative min-h-[380px] w-full">
+            {!loading && switchingSkeletonCount === null && (!active || active.widgets.length === 0) ? (
               <div
                 key={active?.dashboard_id ?? "empty"}
                 className="dashboard-canvas-in mx-auto mt-12 flex max-w-md flex-col items-center rounded-2xl border border-dashed border-border bg-card/70 px-6 py-12 text-center"
@@ -554,20 +586,30 @@ export function DashboardView({
                 </button>
               </div>
             ) : (
+              !loading &&
+              switchingSkeletonCount === null &&
+              active &&
               mounted && (
-                <div key={active.dashboard_id} className="dashboard-canvas-in relative">
-                  {pageBreakY !== null && (
+                <div
+                  key={active.dashboard_id}
+                  className={cn(
+                    "relative transition-opacity duration-200 ease-out",
+                    skeletonVisible && !skeletonFading ? "opacity-0" : "opacity-100",
+                  )}
+                >
+                  {pageBreaks.map(({ pageNumber, y }) => (
                     <div
+                      key={pageNumber}
                       aria-hidden="true"
-                      style={{ top: `${pageBreakY * 56 - 8}px` }}
+                      style={{ top: `${y * 56 - 8}px` }}
                       className="pointer-events-none absolute -inset-x-4 z-10 flex items-center select-none sm:-inset-x-8"
                     >
                       <div className="flex-1 border-t border-dashed border-muted-foreground/25" />
                       <span className="pl-2 text-[10px] font-medium text-muted-foreground/60">
-                        Page 1
+                        Page {pageNumber}
                       </span>
                     </div>
-                  )}
+                  ))}
                   <GridLayout
                     width={width}
                     layout={layout}
@@ -627,6 +669,25 @@ export function DashboardView({
                   </GridLayout>
                 </div>
               )
+            )}
+            {skeletonVisible && (
+              <div
+                aria-label={loading || switchingSkeletonCount !== null ? "Loading dashboard" : undefined}
+                aria-hidden={!(loading || switchingSkeletonCount !== null)}
+                className={cn(
+                  "pointer-events-none absolute inset-0 z-20 grid grid-cols-1 content-start gap-4 bg-background transition-opacity duration-280 ease-out lg:grid-cols-2",
+                  skeletonFading ? "opacity-0" : "opacity-100",
+                )}
+              >
+                {Array.from({ length: skeletonCount }).map((_, idx) => (
+                  <ChartSkeleton
+                    key={idx}
+                    animate={false}
+                    className="my-0 h-[360px]"
+                    label="Loading chart..."
+                  />
+                ))}
+              </div>
             )}
           </div>
         </div>

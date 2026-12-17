@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-16 20:24-06:00 — Dashboard & chart UX polish, vertical shot map, and hold-to-delete
+
+### What changed
+- **Vertical Shot Map**: Oriented `attacking_half` pitches vertically in [soccer-pitch.tsx](frontend/src/components/charts/soccer-pitch.tsx) (goal at top, `-3 -3 86 65` landscape viewBox) so shot maps fill wide cards cleanly.
+- **Chart & KPI consistency**: Removed the bottom hover pill in [pitch-charts.tsx](frontend/src/components/charts/pitch-charts.tsx), tightened `pie_chart` outer radius/label width in [echarts-options.ts](frontend/src/components/charts/echarts-options.ts) to prevent side clipping, and unified [kpi-card.tsx](frontend/src/components/charts/kpi-card.tsx) + [dashboard-pdf.tsx](frontend/src/components/dashboard/dashboard-pdf.tsx) + [graph.py](backend/agents/graph.py) to use the editable subtitle instead of an uneditable context pill.
+- **Multi-page delineators & seamless skeleton handoffs**: Replaced `getPdfPageBreakY` with `getPdfPageBreaks` in [dashboard-pdf-layout.ts](frontend/src/components/dashboard/dashboard-pdf-layout.ts) (stopping page packing on first overflow so page breaks stay clean across columns), and added a persistent single-layer `280ms` skeleton crossfade handoff in [dashboard-view.tsx](frontend/src/components/dashboard/dashboard-view.tsx) and [chart-card.tsx](frontend/src/components/charts/chart-card.tsx).
+- **Hold-to-confirm deletion**: Added [hold-to-delete-button.tsx](frontend/src/components/hold-to-delete-button.tsx) (`1500ms` hold with circular progress ring) for deleting dashboards and saved chats in [dashboard-view.tsx](frontend/src/components/dashboard/dashboard-view.tsx) and [analyst-chat.tsx](frontend/src/components/chat/analyst-chat.tsx).
+
 ## 2026-12-10 16:25-06:00 — Suggest prompts in analyst chat (Closes #26)
 
 - Added prompt suggestions to new and follow-up chats so users can discover supported World Cup analyses. The feed alternates between charts and one-time queries every five seconds, drawing from 24 starters and the latest completed turn.

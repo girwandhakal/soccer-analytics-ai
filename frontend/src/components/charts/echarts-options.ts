@@ -585,9 +585,9 @@ export function buildChartOption(
       series: [
         {
           type: "pie",
-          radius: ["34%", "56%"],
+          radius: ["30%", "50%"],
           center: ["50%", "44%"],
-          label: { width: 76, overflow: "break" as const, lineHeight: 12 },
+          label: { width: 64, overflow: "break" as const, lineHeight: 12, fontSize: 11 },
           itemStyle: { borderColor: "#ffffff", borderWidth: 2 },
           data: dataset.rows.map((r, idx) => ({
             name: String(r[categoryKey] ?? `Item ${idx + 1}`),

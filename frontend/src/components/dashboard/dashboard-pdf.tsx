@@ -154,10 +154,10 @@ function pngFigure(image: string, width: number, height: number): ContentImage {
 
 function buildKpiBody(widget: DashboardWidget, availHeight: number): Content[] {
   const kpi = getKpiContent(widget.chart, widget.dataset);
-  const contextH = kpi.contextValue ? Math.min(14, availHeight * 0.28) : 0;
-  const maxValueFont = Math.floor((availHeight - contextH) / 1.22);
+  const subtitleH = kpi.displayedSubtitle ? Math.min(14, availHeight * 0.28) : 0;
+  const maxValueFont = Math.floor((availHeight - subtitleH) / 1.22);
   const valueFontSize = Math.max(12, Math.min(44, maxValueFont));
-  const blockHeight = valueFontSize * 1.15 + contextH;
+  const blockHeight = valueFontSize * 1.15 + subtitleH;
   const topPad = Math.max(0, Math.floor((availHeight - blockHeight) / 2));
 
   const body: Content[] = [
@@ -167,15 +167,14 @@ function buildKpiBody(widget: DashboardWidget, availHeight: number): Content[] {
       bold: true,
       color: INK,
       alignment: "center",
-      margin: [0, topPad, 0, kpi.contextValue ? 3 : 0],
+      margin: [0, topPad, 0, kpi.displayedSubtitle ? 3 : 0],
     },
   ];
-  if (kpi.contextValue) {
+  if (kpi.displayedSubtitle) {
     body.push({
-      text: kpi.contextValue,
-      fontSize: Math.max(8, Math.min(10.5, contextH * 0.75)),
-      bold: true,
-      color: PRIMARY,
+      text: kpi.displayedSubtitle,
+      fontSize: Math.max(8, Math.min(10.5, subtitleH * 0.75)),
+      color: MUTED,
       alignment: "center",
     });
   }

@@ -39,7 +39,6 @@ flowchart LR
     Analytics --> Gateway
     Gateway --> OpenAI[OpenAI API · gpt-6-luna]
     Gateway --> Text[BentoML text models]
-    Gateway --> ML[FastAPI xG service]
     Gateway --> Cache[(Valkey)]
     API --> DB[(PostgreSQL and pgvector)]
     SQL --> DB
@@ -94,7 +93,7 @@ Use one versioned catalog for dbt models, API metadata, SQL generation, and eval
 | Metric or dimension | Contract |
 | --- | --- |
 | Minutes and per-90 rates | Derive on-pitch time from appearance intervals under an explicit period and stoppage-time convention. Include extra time when in scope and exclude shootouts. Compute `90 × SUM(count) / SUM(minutes)` over the filtered sample. Zero eligible minutes yield a null rate. Expose the ranking minutes threshold. |
-| Goals and xG | Aggregate available StatsBomb shot xG over eligible shots. Track penalties and shootout attempts explicitly, expose provenance and coverage, and define own-goal handling for each aggregate. Compute `goals − xG` at consistent scope. Label model-predicted xG as a separate metric. |
+| Goals and xG | Use StatsBomb xG for shot-level analysis and aggregate available values over eligible shots. Track penalties and shootout attempts explicitly, expose provenance and coverage, and define own-goal handling for each aggregate. Compute `goals − xG` at consistent scope. |
 | Progression, chance creation, roles | Publish the distance and pitch-zone conventions for progressive passes, the completion and set-piece policies, the event links that count as chance creation, and the mapping from recorded positions to comparison roles. |
 | Percentiles | Compare only eligible members of the same declared edition, role, and filter scope. Define tie handling and expose cohort size, feature direction, and minimum minutes. |
 | Time and space | Preserve provider coordinates, period, and event order. Define a shared attacking-direction transformation for derived pitch plots. Distinguish regulation, extra time, and shootouts. Return null or an explicit coverage marker where observations are missing. |
@@ -162,7 +161,6 @@ Each tool accepts validated input, returns a typed result or typed failure, and 
 | `generate_pass_network` | Match, team, and time window → player nodes positioned by eligible pass origins and directed completed-pass counts. Explicitly handle unknown recipients and apply the disclosed edge threshold. |
 | `calculate_percentiles` | Metric, subject, and cohort filters → percentile, eligible cohort size, and comparison direction. |
 | `create_chart` | Chart type, result ID, and field mapping → a validated visualization specification. |
-| `predict_shot_xg` | Validated pre-shot features and model alias → probability, model version, and feature schema version. |
 
 Build playing-style vectors from a fixed feature list of per-90 rates and shares. Fit standardization within the declared edition and role cohort, enforce the minutes threshold, and document missing-feature treatment. Store the feature order and scaler version with the vectors. Search eligible vectors by cosine similarity, exclude the reference player, and return the cohort and contributing features with the results.
 
@@ -201,11 +199,8 @@ Use a closed chart type registry for tables, bars, radar charts, scatter plots, 
 | --- | --- | --- |
 | `gpt-6-luna` | OpenAI API | Intent routing, SQL generation, and response synthesis. Pin the exact model snapshot; eligible for complimentary daily tokens under OpenAI API data sharing. |
 | Player similarity | Offline feature build and online pgvector search | Playing-style comparisons scoped to eligible players. |
-| XGBoost | Dedicated FastAPI inference service, with batch use of the same artifact | Experimental shot-level xG predictions. |
 
-The backend inference gateway owns typed model requests, model routing, per-service deadlines, concurrency limits, and request tracking. Batch offline feature jobs. Use bounded online batching where benchmarks justify it. Include the model and prompt or feature schema version in cache keys. Track model artifacts, parameters, and evaluation results in MLflow. Run the initial analyst with the OpenAI API and add the independent text and xG services as their features are introduced.
-
-The analytics product uses provider xG for historical analysis. Treat XGBoost as an experimental estimate with its own provenance. Train on additional permitted historical shot data for a credible evaluation, reserve entire matches for validation and testing, and use only features available before the shot outcome. Measure calibration and probability error on held-out matches. The 64-match tournament serves as the application dataset and can be used as a held-out evaluation slice when the training data permits. General-purpose match outcome prediction is outside the initial scope.
+The backend inference gateway owns typed model requests, model routing, per-service deadlines, concurrency limits, and request tracking. Batch offline player feature jobs. Use bounded online batching where benchmarks justify it. Include the model and prompt or feature schema version in cache keys. Run the initial analyst with the OpenAI API and add independent text serving as its features are introduced.
 
 ## 11. Local operation and observability
 
@@ -242,7 +237,6 @@ Use Promptfoo for prompt and agent regression runs, deterministic assertions for
 │   ├── sql/
 │   └── services/
 ├── data/                # ingestion/, transformations/, raw/, dbt/
-├── ml/                  # training/, inference/, models/
 ├── evaluation/          # datasets/, sql_tests/, agent_tests/
 ├── infrastructure/      # docker/, prometheus/, grafana/
 ├── tests/
@@ -262,7 +256,7 @@ The ingestion job accepts a configured source directory and can read the existin
 | 3. Website and visual responses | Deliver chat and visual responses. Verify the REST and SSE paths with validated tables and charts. |
 | 4. Specialized tools | Deliver shot maps, passing networks, comparisons, percentiles, and playing-style similarity. Verify representative outputs against match events and cohort fixtures. |
 | 5. Custom dashboards | Deliver `/dashboard` with a collapsible sidebar for current and previous dashboards, `"Add to Dashboard"` target-dashboard picking from Chat, widget relocating/resizing, and remove standalone explorer views so all exploration flows through the AI agent. |
-| 6. Model serving and observability | Add versioned text and xG model services, the inference gateway, cache, and metrics. Verify resource usage and behavior during service failures. |
+| 6. Model serving and observability | Add versioned text serving, the inference gateway, cache, and metrics. Verify resource usage and behavior during service failures. |
 | 7. Evaluation and optimization | Run the full benchmark, compare accuracy and resource use across configurations, and use the results to select local defaults. Add fixtures alongside earlier phases as the relevant contracts are built. |
 
 The initial deployment boundary is Docker Compose on a single machine with batch ingestion. Revisit Kubernetes, Spark, Kafka, and Airflow only if later requirements introduce measured scaling, live-streaming, or orchestration needs. Adding a competition edition should primarily require a source adapter or configuration entry, coverage validation, and refreshed analytics and player vectors.

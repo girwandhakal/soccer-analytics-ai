@@ -728,7 +728,7 @@ def _plan_visuals_with_retry(
     base_prompt = (
         "Choose up to 2 charts using ONLY the dataset columns below.\n"
         "Chart type guidelines:\n"
-        "- kpi_card: single-value / single-stat queries (1 row, e.g. total goals, tournament average, a single leader or team metric). Set y_key to the primary numeric column and optional label_key to the entity/context string column.\n"
+        "- kpi_card: single-value / single-stat queries (1 row, e.g. total goals, tournament average, a single leader or team metric). Set y_key to the primary numeric column.\n"
         "- bar_chart: rankings/comparisons; ALWAYS set x_key to the category/label column and y_key to the numeric metric column "
         "(even when orientation='horizontal'). Set orientation='horizontal' when >5 rows or comparing player/team names, "
         "variant='lollipop' for clean per-90 rate comparisons, and highlight_values for queried entities.\n"
