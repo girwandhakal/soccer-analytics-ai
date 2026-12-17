@@ -10,6 +10,7 @@ export type ChartType =
   | "pizza_chart"
   | "heatmap_matrix"
   | "shot_map"
+  | "sequence_map"
   | "dual_shot_map"
   | "pass_network"
   | "pitch_heatmap"
@@ -42,6 +43,7 @@ export type DatasetSpec = {
     season_id: number;
     metric_catalog_version: string;
     generated_sql?: string | null;
+    dataset_revision?: string | null;
     truncated: boolean;
     coordinate_system?: string | null;
     scope_note?: string | null;
@@ -80,6 +82,69 @@ export type ChartSpec = {
   cohort_size?: number | null;
   comparison_labels?: string[];
 };
+
+export type SequenceFilters = {
+  competition_id?: number;
+  season_id?: number;
+  match_id?: number;
+  team_id?: number;
+  stage_name?: string;
+  play_pattern?: string;
+  involved_player_ids?: number[];
+  ended_in_shot?: boolean;
+  ended_in_goal?: boolean;
+};
+
+export type SequenceSearchRequest = {
+  query?: string;
+  reference_possession_uid?: string;
+  filters?: SequenceFilters;
+  top_k?: number;
+};
+
+export type SequenceSearchResponse = {
+  datasets: [DatasetSpec, DatasetSpec];
+  charts: [ChartSpec];
+  search_mode: "hybrid_vector" | "spatial_similarity" | "fts_fallback";
+  scope_note: string;
+  cache_hit: boolean;
+  model_version: string;
+};
+
+export type SystemStatus = {
+  pgvector: boolean;
+  valkey: boolean;
+  bentoml: boolean;
+  indexed_sequence_count: number;
+  circuit_breaker: "closed" | "open" | "half_open";
+  model_version: string;
+};
+
+export function searchSequences(request: SequenceSearchRequest, signal?: AbortSignal) {
+  return apiFetch<SequenceSearchResponse>("/api/v1/sequences/search", {
+    method: "POST", body: JSON.stringify(request), signal,
+  });
+}
+
+export function findSimilarSequences(
+  possessionOrShotId: string,
+  { filters, topK = 5, signal }: { filters?: SequenceFilters; topK?: number; signal?: AbortSignal } = {},
+) {
+  const params = new URLSearchParams({ top_k: String(topK) });
+  for (const [key, value] of Object.entries(filters ?? {})) {
+    if (Array.isArray(value)) {
+      for (const id of value) params.append(key, String(id));
+    } else if (value != null) {
+      params.set(key, String(value));
+    }
+  }
+  const path = "/api/v1/sequences/" + encodeURIComponent(possessionOrShotId) + "/similar?" + params;
+  return apiFetch<SequenceSearchResponse>(path, { signal });
+}
+
+export function fetchSystemStatus(signal?: AbortSignal) {
+  return apiFetch<SystemStatus>("/api/v1/system/status", { signal });
+}
 
 export type ComparisonMode = "player" | "team";
 export type StageScope = "all" | "group" | "knockout";

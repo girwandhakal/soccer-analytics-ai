@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import * as d3 from "d3";
-import type { ChartSpec, DatasetSpec, JsonScalar } from "@/lib/api";
+import { findSimilarSequences, type ChartSpec, type DatasetSpec, type JsonScalar, type SequenceSearchResponse } from "@/lib/api";
 import { SoccerPitch } from "./soccer-pitch";
 
 type TooltipState = {
@@ -30,12 +30,14 @@ function ShotMapLayer({
   onHover,
   radiusScale,
   color,
+  onSelect,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   onHover: (tip: TooltipState) => void;
   radiusScale?: (x: number) => number;
   color?: string;
+  onSelect?: (id: string, label: string) => void;
 }) {
   const xKey = chart.x_key ?? "location_x";
   const yKey = chart.y_key ?? "location_y";
@@ -67,11 +69,23 @@ function ShotMapLayer({
         const label = [minute, player].filter(Boolean).join(" ");
         const radius = (radiusScale ?? rScale)(xg);
         const isHovered = hoveredIdx === idx;
+        const shotId = typeof row.event_id === "string" ? row.event_id : null;
+        const select = shotId && onSelect ? () => onSelect(shotId, label || "Shot") : undefined;
 
         return (
           <g
-            key={idx}
-            className="pitch-draw-in cursor-pointer"
+            key={shotId ?? idx}
+            role={select ? "button" : undefined}
+            tabIndex={select ? 0 : undefined}
+            aria-label={select ? "Select shot by " + label : undefined}
+            onClick={select}
+            onKeyDown={select ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                select();
+              }
+            } : undefined}
+            className="pitch-draw-in cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700"
             style={{ animationDelay: `${Math.min(idx * 12, 260)}ms` }}
             onMouseEnter={(e) => {
               setHoveredIdx(idx);
@@ -404,6 +418,236 @@ function PassSonarLayer({
   );
 }
 
+type SequenceRow = DatasetSpec["rows"][number];
+type FramePlayer = { location: [number, number]; teammate?: boolean; keeper?: boolean };
+
+const PASS_COLOR = "#0f766e";
+const CARRY_COLOR = "#a6530a";
+const SHOT_COLOR = "#be123c";
+const OPPONENT_COLOR = "#334155";
+const KEEPER_COLOR = "#6d28d9";
+const REPLAY_CONTROL = "rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-45";
+
+function clock(row: SequenceRow) {
+  return row.minute == null ? "—" : String(row.minute) + ":" + String(row.second ?? 0).padStart(2, "0");
+}
+
+function readFrame(value: JsonScalar | undefined): FramePlayer[] {
+  if (typeof value !== "string") return [];
+  try {
+    const players: FramePlayer[] | null = JSON.parse(value);
+    return Array.isArray(players) ? players : [];
+  } catch {
+    return [];
+  }
+}
+
+function SimilarPlays({ referenceId, dataset }: { referenceId: string; dataset: DatasetSpec }) {
+  const [result, setResult] = useState<SequenceSearchResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function loadSimilar() {
+    const request = new AbortController();
+    pending.current = request;
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(await findSimilarSequences(referenceId, {
+        signal: request.signal,
+        filters: {
+          season_id: dataset.provenance.season_id,
+          competition_id: dataset.provenance.competition_id,
+        },
+      }));
+    } catch (err) {
+      if (!request.signal.aborted) setError(err instanceof Error ? err.message : "Similar plays are unavailable.");
+    } finally {
+      if (!request.signal.aborted) setLoading(false);
+    }
+  }
+
+  return (
+    <div className="mt-2">
+      {result ? (
+        <section aria-label="Similar plays" className="mt-3 border-t border-border pt-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <h4 className="text-sm font-semibold text-foreground">Similar plays</h4>
+            <button type="button" className={REPLAY_CONTROL} onClick={() => setResult(null)}>Close</button>
+          </div>
+          <SequenceMapLayer dataset={result.datasets[0]} events={result.datasets[1]} allowSimilar={false} />
+        </section>
+      ) : (
+        <button type="button" className={REPLAY_CONTROL} onClick={loadSimilar} disabled={loading}>
+          {loading ? "Finding similar plays…" : "Find Similar Plays"}
+        </button>
+      )}
+      {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+function SequencePitch({ steps, activeIndex, frame }: {
+  steps: SequenceRow[]; activeIndex: number; frame: FramePlayer[];
+}) {
+  const markerId = useId();
+  return (
+    <SoccerPitch mode="full" className="mx-auto h-auto max-h-[min(52vh,25rem)] w-full">
+      <defs>
+        <marker id={markerId} viewBox="0 0 6 6" refX={5.5} refY={3} markerWidth={4} markerHeight={4} orient="auto">
+          <path d="M0 0L6 3L0 6Z" fill={PASS_COLOR} />
+        </marker>
+      </defs>
+      {steps.map((event, index) => {
+        if (event.x == null || event.y == null) return null;
+        const x = num(event.x);
+        const y = num(event.y);
+        const isPass = event.type_name === "Pass";
+        const isCarry = event.type_name === "Carry";
+        const isShot = event.type_name === "Shot";
+        const active = index === activeIndex;
+        const color = isShot ? SHOT_COLOR : isCarry || event.type_name === "Dribble" ? CARRY_COLOR : PASS_COLOR;
+        const radius = isShot ? 1.5 + 2.5 * Math.sqrt(Math.max(0, num(event.xg))) : 0.9;
+
+        return (
+          <g key={String(event.event_id ?? event.step_index)} opacity={index > activeIndex ? 0.24 : 1}>
+            {(isPass || isCarry || isShot) && event.end_x != null && event.end_y != null && (
+              <line x1={x} y1={y} x2={num(event.end_x)} y2={num(event.end_y)}
+                stroke={color} strokeWidth={active ? 1.05 : 0.7}
+                strokeDasharray={isCarry ? "2.5 1.6" : undefined}
+                markerEnd={isPass ? "url(#" + markerId + ")" : undefined} />
+            )}
+            <circle cx={x} cy={y} r={radius} fill={color} stroke="white" strokeWidth={0.35} />
+            {active && <circle cx={x} cy={y} r={radius + 1.2} fill="none" stroke={color} strokeWidth={0.4} />}
+          </g>
+        );
+      })}
+      {frame.map(({ location: [x, y], teammate, keeper }, index) => (
+        <circle key={index} cx={x} cy={y} r={1.55}
+          fill={keeper ? KEEPER_COLOR : teammate ? PASS_COLOR : OPPONENT_COLOR}
+          stroke="white" strokeWidth={0.48} />
+      ))}
+    </SoccerPitch>
+  );
+}
+
+function SequenceReplay({ row, dataset, steps, staticFrame, allowSimilar }: {
+  row: SequenceRow; dataset: DatasetSpec; steps: SequenceRow[]; staticFrame: boolean; allowSimilar: boolean;
+}) {
+  const [step, setStep] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [freeze, setFreeze] = useState(false);
+  const last = steps.length - 1;
+  const activeIndex = staticFrame ? last : Math.min(step, last);
+  const active = steps[activeIndex];
+  const availableFrame = readFrame(active?.freeze_frame_json);
+
+  useEffect(() => {
+    if (!playing || step >= last) return;
+    const timer = window.setTimeout(() => {
+      const next = step + 1;
+      setStep(next);
+      if (next === last) setPlaying(false);
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [last, playing, step]);
+
+  function goTo(next: number) {
+    setPlaying(false);
+    setStep(next);
+  }
+
+  const pitch = <SequencePitch steps={steps} activeIndex={activeIndex} frame={freeze ? availableFrame : []} />;
+  if (staticFrame) return pitch;
+
+  return (
+    <>
+      <div className="mb-2 text-xs text-muted-foreground">
+        <span className="font-semibold text-foreground">{row.team_name} in {row.match_label}</span>
+        <span className="ml-2 tabular-nums">{clock(row)}{row.max_xg != null && row.shot_outcome ? " / " + num(row.max_xg).toFixed(2) + " xG" : ""}</span>
+        <p className="mt-0.5">{[row.stage_name, row.play_pattern, row.shot_outcome, row.match_reasons].filter(Boolean).join(" / ")}</p>
+      </div>
+      {pitch}
+      {active && (
+        <div className="mt-2 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={REPLAY_CONTROL} onClick={() => goTo(step - 1)} disabled={step === 0}>Prev</button>
+            <button type="button" className={REPLAY_CONTROL} disabled={last <= 0} onClick={() => {
+              if (!playing && step === last) setStep(0);
+              setPlaying(!playing);
+            }}>{playing ? "Pause" : "Play"}</button>
+            <button type="button" className={REPLAY_CONTROL} onClick={() => goTo(step + 1)} disabled={step >= last}>Next</button>
+            <input aria-label="Replay step" type="range" min={0} max={Math.max(0, last)} value={activeIndex}
+              onChange={(event) => goTo(Number(event.target.value))} className="min-w-16 flex-1 accent-teal-700" />
+          </div>
+          <p className="tabular-nums text-muted-foreground">
+            {activeIndex + 1}/{steps.length} · {clock(active)} · {active.type_name}{active.player_name ? " / " + active.player_name : ""}
+          </p>
+          {row.has_360 === true && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <button type="button" className={REPLAY_CONTROL} aria-pressed={freeze} onClick={() => setFreeze(!freeze)}>
+                360° Freeze Frame
+              </button>
+              {freeze && <span className="text-muted-foreground">
+                {availableFrame.length ? "Teal teammates / slate opponents / purple keepers" : "No 360° frame at this step"}
+              </span>}
+            </div>
+          )}
+        </div>
+      )}
+      {allowSimilar && typeof row.possession_uid === "string" && (
+        <SimilarPlays referenceId={row.possession_uid} dataset={dataset} />
+      )}
+    </>
+  );
+}
+
+function SequenceMapLayer({ dataset, events, staticFrame = false, allowSimilar = true }: {
+  dataset: DatasetSpec; events?: DatasetSpec; staticFrame?: boolean; allowSimilar?: boolean;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const ranked = [...dataset.rows].sort((a, b) => num(a.rank) - num(b.rank));
+  const row = ranked.find((item) => item.possession_uid === selected) ?? ranked[0];
+  if (!events || !row) {
+    return staticFrame ? <SoccerPitch mode="full" /> : (
+      <p className="py-4 text-sm text-muted-foreground">{events ? "No matching possessions." : "Possession events are unavailable."}</p>
+    );
+  }
+  const steps = events.rows.filter((step) => step.possession_uid === row.possession_uid)
+    .sort((a, b) => num(a.step_index) - num(b.step_index));
+  const fallback = dataset.provenance.scope_note?.includes("(fts_fallback)") ?? false;
+
+  return (
+    <div>
+      {!staticFrame && (
+        <>
+          {fallback && <p className="mb-2 text-xs text-muted-foreground">{dataset.provenance.scope_note?.replace(" (fts_fallback)", "")}</p>}
+          <div role="group" aria-label="Ranked possessions" className="mb-2 flex gap-1.5 overflow-x-auto p-1">
+            {ranked.map((item) => {
+              const uid = String(item.possession_uid);
+              // RRF peaks at 1 / 61 when a play leads both ranked lists.
+              const score = fallback ? num(item.similarity_score) : num(item.similarity_score) * 61;
+              const percent = Math.min(100, Math.round(score * 100));
+              return (
+                <button type="button" key={uid} onClick={() => setSelected(uid)}
+                  aria-pressed={row === item} title={String(item.match_label)}
+                  className={REPLAY_CONTROL + " shrink-0 whitespace-nowrap rounded-full tabular-nums aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900"}>
+                  #{item.rank} · {clock(item)} · {percent}%{fallback ? " keyword" : ""}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <SequenceReplay key={String(row.possession_uid)} row={row} dataset={dataset} steps={steps}
+        staticFrame={staticFrame} allowSimilar={allowSimilar} />
+    </div>
+  );
+}
+
 export const SHOT_MAP_LEGEND = [
   { label: "Goal", color: "#e11d48", opacity: 1 },
   { label: "Saved / Missed (sized by xG)", color: "#0f766e", opacity: 0.6 },
@@ -411,7 +655,7 @@ export const SHOT_MAP_LEGEND = [
 
 export function isPitchChart(type: ChartSpec["type"]) {
   return type === "shot_map" || type === "dual_shot_map" || type === "pass_network" ||
-    type === "pitch_heatmap" || type === "pass_sonar";
+    type === "pitch_heatmap" || type === "pass_sonar" || type === "sequence_map";
 }
 
 export function PitchChart({
@@ -420,19 +664,27 @@ export function PitchChart({
   secondaryDataset,
   expanded = false,
   fillContainer = false,
+  staticFrame = false,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
   expanded?: boolean;
   fillContainer?: boolean;
+  staticFrame?: boolean;
 }) {
   const [tooltip, setTooltip] = useState<TooltipState>(null);
+  const [shot, setShot] = useState<{ id: string; label: string } | null>(null);
+  const hasSelectableShots = !staticFrame && dataset.columns.some((column) => column.key === "event_id") && dataset.rows.length > 0;
   const pitchMode =
     chart.pitch_mode ?? (chart.type === "shot_map" ? "attacking_half" : "full");
 
+  if (chart.type === "sequence_map") {
+    return <SequenceMapLayer dataset={dataset} events={secondaryDataset} staticFrame={staticFrame} />;
+  }
+
   return (
-    <div className={fillContainer && !expanded ? "relative flex h-full w-full flex-col justify-between" : "relative"}>
+    <div className={fillContainer && !expanded && !shot ? "relative flex h-full w-full flex-col justify-between" : "relative"}>
       <div
         className={
           expanded
@@ -458,7 +710,8 @@ export function PitchChart({
           }
         >
           {chart.type === "shot_map" && (
-            <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip} />
+            <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip}
+              onSelect={staticFrame ? undefined : (id, label) => setShot({ id, label })} />
           )}
           {chart.type === "pass_network" && (
             <PassNetworkLayer
@@ -509,6 +762,13 @@ export function PitchChart({
               </span>
             ))}
           </div>
+          {hasSelectableShots && !shot && <span>Select a shot to find similar plays.</span>}
+          {shot && (
+            <div className="w-full">
+              <p className="mb-2 font-medium text-foreground">{shot.label}</p>
+              <SimilarPlays key={shot.id} referenceId={shot.id} dataset={dataset} />
+            </div>
+          )}
         </div>
       )}
     </div>

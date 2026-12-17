@@ -515,7 +515,7 @@ export function ChartCard({
         <div
           className={
             isDashboard
-              ? chart.type === "table"
+              ? chart.type === "table" || chart.type === "sequence_map" || chart.type === "shot_map"
                 ? "min-h-0 flex-1 overflow-auto"
                 : "min-h-0 flex-1 overflow-hidden"
               : undefined

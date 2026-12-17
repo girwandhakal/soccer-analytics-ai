@@ -8,10 +8,11 @@ import time
 from typing import Any, AsyncIterator, Iterator
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 import psycopg
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from psycopg.rows import dict_row
 
 from backend.agents.graph import build_analyst_graph
@@ -31,12 +32,23 @@ from backend.api.schemas import (
     DashboardWidgetResponse,
     DatasetSpec,
     ReasoningStep,
+    SequenceFilters,
+    SequenceSearchRequest,
+    SequenceSearchResponse,
+    SystemStatus,
     TurnRequest,
     TurnResponsePayload,
     TurnUsage,
     UpdateDashboardLayoutRequest,
     UpdateDashboardRequest,
     UpdateDashboardWidgetRequest,
+)
+from backend.services.inference_gateway import get_inference_gateway
+from backend.tools.search_sequences import (
+    SequenceNotFound,
+    find_similar_sequences,
+    search_tactical_sequences,
+    tactical_db_status,
 )
 from data.ingestion.db import resolve_dsn, resolve_env
 
@@ -239,6 +251,55 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
         except Exception as exc:
             raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
         return {"status": "ok", **db_info}
+
+    @app.get("/metrics", include_in_schema=False)
+    def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    @app.get("/api/v1/system/status")
+    def system_status() -> SystemStatus:
+        try:
+            database = tactical_db_status(dsn=app.state.dsn)
+        except (psycopg.Error, ValueError):
+            database = {"pgvector": False, "indexed_sequence_count": 0}
+        return SystemStatus(**database, **get_inference_gateway().readiness())
+
+    @app.post("/api/v1/sequences/search")
+    def post_sequences_search(body: SequenceSearchRequest) -> SequenceSearchResponse:
+        try:
+            return search_tactical_sequences(
+                body.query, body.filters, body.reference_possession_uid, body.top_k, dsn=app.state.dsn,
+            )
+        except SequenceNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (psycopg.Error, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="The tactical sequence index is unavailable.") from exc
+
+    @app.get("/api/v1/sequences/{possession_uid}/similar")
+    def get_similar_sequences(
+        possession_uid: str,
+        top_k: int = Query(default=5, ge=1, le=20),
+        competition_id: int = Query(default=43, gt=0),
+        season_id: int = Query(default=106, gt=0),
+        match_id: int | None = Query(default=None, gt=0),
+        team_id: int | None = Query(default=None, gt=0),
+        stage_name: str | None = Query(default=None, max_length=100),
+        play_pattern: str | None = Query(default=None, max_length=100),
+        involved_player_ids: list[int] | None = Query(default=None, max_length=20),
+        ended_in_goal: bool | None = None,
+        ended_in_shot: bool | None = None,
+    ) -> SequenceSearchResponse:
+        filters = SequenceFilters(
+            competition_id=competition_id, season_id=season_id, match_id=match_id, team_id=team_id,
+            stage_name=stage_name, play_pattern=play_pattern, involved_player_ids=involved_player_ids or [],
+            ended_in_goal=ended_in_goal, ended_in_shot=ended_in_shot,
+        )
+        try:
+            return find_similar_sequences(possession_uid, filters, top_k, dsn=app.state.dsn)
+        except SequenceNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except (psycopg.Error, ValueError) as exc:
+            raise HTTPException(status_code=503, detail="The tactical sequence index is unavailable.") from exc
 
     @app.get("/api/v1/editions")
     def get_editions() -> dict[str, Any]:
