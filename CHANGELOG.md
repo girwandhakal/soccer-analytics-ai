@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026-12-17 13:40-06:00 — Workspace visual polish, rasterized home hero, and seamless view transitions
+
+- Replaced the `.chat-pitch-strip` rectangle on the Chat home view with a full-bleed mezzotint-stippled soccer ball background ([home-soccer-ball.jpg](frontend/public/images/home-soccer-ball.jpg)) in [thread.aui.tsx](frontend/src/components/thread.aui.tsx) and removed the outer top padding in [analyst-chat.tsx](frontend/src/components/chat/analyst-chat.tsx) so the top navigation floats transparently over the canvas.
+- Unified all workspace views (`Chat`, `Compare`, and `Dashboard`) with a shared `.page-top-gradient` in [globals.css](frontend/src/app/globals.css), removed the top horizontal divider bars in [compare-view.tsx](frontend/src/components/compare/compare-view.tsx) and [dashboard-view.tsx](frontend/src/components/dashboard/dashboard-view.tsx), and made collapsed left sidebars float at `top-0 left-0` without a vertical strip.
+- Added subtle depth shadows to white chart and KPI cards in [chart-card.tsx](frontend/src/components/charts/chart-card.tsx) and [delta-kpi-grid.tsx](frontend/src/components/compare/delta-kpi-grid.tsx).
+- Fixed the Compare initial empty-state flash (`entitiesLoading`) in [compare-view.tsx](frontend/src/components/compare/compare-view.tsx) and kept `CompareView` mounted after first visit with `.page-top-gradient` on [workspace-shell.tsx](frontend/src/components/workspace-shell.tsx) to eliminate white flashes during view transitions.
+
 ## 2026-12-17 00:19-06:00 — Match and player comparison mode (Closes #29)
 
 - Added a comparison workbench for players and teams, with stage and cohort controls, per-90 differences, and charts that can be pinned to dashboards.

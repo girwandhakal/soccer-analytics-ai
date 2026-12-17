@@ -370,6 +370,7 @@ export function CompareView() {
     };
   }, [requestKey, mode, a, b, stage, roleBucket, minMinutes]);
 
+  const entitiesLoading = entities === null && !entitiesError;
   const loading = Boolean(requestKey && loadedState?.key !== requestKey);
   const result =
     requestKey && loadedState?.key === requestKey ? loadedState.result : null;
@@ -384,8 +385,10 @@ export function CompareView() {
     !loading &&
     handoffState?.key === requestKey &&
     handoffState.phase === "done";
-  const skeletonVisible = Boolean(requestKey && !error && !isDone);
-  const contentReady = Boolean(!loading && result && (isFading || isDone));
+  const showEmptyState = !entitiesLoading && !requestKey && !error;
+  const showComparisonStage = Boolean((entitiesLoading || requestKey) && !error);
+  const skeletonVisible = Boolean(showComparisonStage && !isDone);
+  const contentReady = Boolean(requestKey && !loading && result && (isFading || isDone));
 
   const chooseMode = (next: ComparisonMode) => {
     if (next === mode) return;
@@ -408,16 +411,8 @@ export function CompareView() {
   };
 
   return (
-    <div className="h-full overflow-y-auto bg-background">
-      <header className="sticky top-0 z-20 border-b border-border bg-background/90 px-4 backdrop-blur-md sm:px-8">
-        <div className="mx-auto flex min-h-14 max-w-6xl items-center pr-44 sm:pr-64">
-          <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">
-            Comparison
-          </h1>
-        </div>
-      </header>
-
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-8">
+    <div className="page-top-gradient h-full overflow-y-auto bg-background">
+      <div className="mx-auto max-w-6xl space-y-6 px-4 pt-16 pb-6 sm:px-8">
         <section aria-label="Comparison controls" className="space-y-4">
           <div className="grid items-center gap-2.5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
             <EntityMatchupCard
@@ -495,7 +490,7 @@ export function CompareView() {
         )}
 
         <div aria-live="polite" className="space-y-6">
-          {!requestKey && !error && (
+          {showEmptyState && (
             <div className="rounded-xl border border-dashed border-foreground/25 bg-card/60 px-6 py-10 text-center">
               <p className="text-sm font-medium text-foreground">
                 {a && b && a === b
@@ -505,7 +500,7 @@ export function CompareView() {
             </div>
           )}
 
-          {requestKey && !error && (
+          {showComparisonStage && (
             <div className="relative min-h-[760px]">
               <div
                 className={cn(

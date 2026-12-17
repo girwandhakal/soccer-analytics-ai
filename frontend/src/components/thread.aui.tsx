@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { ChartSkeleton } from "@/components/charts/chart-card";
 import { MarkdownText } from "@/components/markdown-text";
 import { Reasoning } from "@/components/reasoning.aui";
@@ -141,18 +142,33 @@ const ThreadRoot: FC<ComposerProps & { isEmpty: boolean }> = ({
     >
       <ThreadPrimitive.Viewport
         turnAnchor="top"
-        className="relative flex flex-1 flex-col overflow-x-auto overflow-y-auto"
+        className="page-top-gradient relative flex flex-1 flex-col overflow-x-auto overflow-y-auto"
       >
+        <AuiIf condition={isNewChatView}>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 overflow-hidden select-none"
+          >
+            <Image
+              src="/images/home-soccer-ball.jpg"
+              alt=""
+              fill
+              priority
+              sizes="100vw"
+              className="object-cover object-right opacity-25 mix-blend-multiply sm:opacity-55 lg:opacity-80"
+            />
+            {/* Soft left-side scrim keeps the centered prompt column crisp on narrower viewports */}
+            <div className="absolute inset-0 bg-gradient-to-r from-background via-background/70 to-transparent lg:via-background/25" />
+          </div>
+        </AuiIf>
+
         <div
           className={cn(
-            "mx-auto flex w-full flex-1 flex-col",
-            isEmpty ? "chat-start" : "max-w-(--thread-max-width) px-4 pt-6",
+            "relative z-10 mx-auto flex w-full flex-1 flex-col pt-16",
+            isEmpty ? "chat-start" : "max-w-(--thread-max-width) px-4",
           )}
         >
           <AuiIf condition={isNewChatView}>
-            <div className="chat-pitch-strip" aria-hidden="true">
-              <div className="chat-pitch-lines"><span /></div>
-            </div>
             <Welcome />
           </AuiIf>
 

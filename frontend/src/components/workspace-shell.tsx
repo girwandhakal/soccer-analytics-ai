@@ -9,11 +9,17 @@ import { cn } from "@/lib/utils";
 
 export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) {
   const [view, setView] = useState<WorkspaceView>(initialView);
+  const [hasVisitedCompare, setHasVisitedCompare] = useState(initialView === "compare");
 
   useEffect(() => {
     const onPopState = () => {
-      setView(window.location.pathname.startsWith("/dashboard") ? "dashboard" :
-        window.location.pathname.startsWith("/compare") ? "compare" : "chat");
+      const next: WorkspaceView = window.location.pathname.startsWith("/dashboard")
+        ? "dashboard"
+        : window.location.pathname.startsWith("/compare")
+          ? "compare"
+          : "chat";
+      setView(next);
+      if (next === "compare") setHasVisitedCompare(true);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -21,6 +27,7 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
 
   const switchView = useCallback((next: WorkspaceView) => {
     setView(next);
+    if (next === "compare") setHasVisitedCompare(true);
     const targetPath = next === "chat" ? "/" : "/" + next;
     if (window.location.pathname !== targetPath) {
       window.history.pushState(null, "", targetPath);
@@ -28,7 +35,7 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
   }, []);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-background">
+    <div className="page-top-gradient relative h-full w-full overflow-hidden bg-background">
       <div className="pointer-events-none fixed top-0 right-0 z-40 flex h-14 items-center pr-3 sm:pr-5">
         <div className="pointer-events-auto">
           <NavPills activeView={view} onSelect={switchView} />
@@ -37,6 +44,7 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
 
       <div
         aria-hidden={view !== "chat"}
+        inert={view !== "chat"}
         className={cn(
           "absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200",
           view === "chat" ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0",
@@ -47,13 +55,18 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
 
       <div
         aria-hidden={view !== "compare"}
-        className={cn("absolute inset-0", view === "compare" ? "z-10" : "pointer-events-none z-0 invisible")}
+        inert={view !== "compare"}
+        className={cn(
+          "absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200",
+          view === "compare" ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0",
+        )}
       >
-        {view === "compare" && <CompareView />}
+        {hasVisitedCompare && <CompareView />}
       </div>
 
       <div
         aria-hidden={view !== "dashboard"}
+        inert={view !== "dashboard"}
         className={cn(
           "absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200",
           view === "dashboard" ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0",

@@ -125,7 +125,7 @@ function MetricCard({
   const maxValue = Math.max(valueA ?? 0, valueB ?? 0);
 
   return (
-    <article className="flex flex-col justify-between gap-3.5 rounded-xl border border-border bg-card p-4">
+    <article className="flex flex-col justify-between gap-3.5 rounded-xl border border-border bg-card p-4 shadow-[0_2px_8px_rgba(10,10,10,0.05),0_1px_2px_rgba(10,10,10,0.04)]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <h3 className="text-[13px] font-semibold leading-snug text-foreground">
           {metric.label}

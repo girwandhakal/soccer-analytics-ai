@@ -397,17 +397,17 @@ export function DashboardView({
   );
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="relative flex h-full overflow-hidden">
       <aside
         aria-label="Dashboards"
         className={cn(
-          "flex shrink-0 flex-col border-r motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "flex shrink-0 flex-col motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
           sidebarOpen
-            ? "w-64 border-border bg-card/85"
-            : "w-12 border-transparent bg-transparent",
+            ? "w-64 border-r border-border bg-card/85"
+            : "pointer-events-none absolute top-0 left-0 z-20 w-12 bg-transparent",
         )}
       >
-        <div className="flex h-14 items-center justify-between gap-2 px-3">
+        <div className="pointer-events-auto flex h-14 items-center justify-between gap-2 px-3">
           <button
             type="button"
             onClick={onNavigateChat}
@@ -494,7 +494,7 @@ export function DashboardView({
               )}
           </nav>
         ) : (
-          <div className="flex w-12 flex-col items-center gap-1.5">
+          <div className="pointer-events-auto flex w-12 flex-col items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
@@ -520,13 +520,13 @@ export function DashboardView({
 
       <div
         className={cn(
-          "dashboard-bg flex min-w-0 flex-1 flex-col overflow-x-hidden",
+          "dashboard-bg page-top-gradient flex min-w-0 flex-1 flex-col overflow-x-hidden",
           loading ? "overflow-y-hidden" : "overflow-y-auto",
         )}
       >
         <div className="h-14 shrink-0" aria-hidden="true" />
 
-        <div className="border-b border-border/70 py-3">
+        <div className="py-3">
           <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 sm:px-8">
             {loading ? (
               <div className="h-7 w-44 animate-pulse rounded-lg bg-secondary" aria-hidden="true" />
