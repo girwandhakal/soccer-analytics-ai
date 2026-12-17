@@ -4,10 +4,11 @@ import * as echarts from "echarts";
 import pdfMake from "pdfmake/build/pdfmake";
 import pdfFonts from "pdfmake/build/vfs_fonts";
 import type { CanvasRect, Content, ContentImage, TDocumentDefinitions } from "pdfmake/interfaces";
+import { formatCell } from "@/components/charts/data-table";
 import { buildChartOption, isHorizontalBarChart } from "@/components/charts/echarts-options";
 import { getKpiContent } from "@/components/charts/kpi-card";
 import { isPitchChart, PitchChart, SHOT_MAP_LEGEND } from "@/components/charts/pitch-charts";
-import type { DashboardDetail, DashboardWidget } from "@/lib/api";
+import type { DashboardDetail, DashboardWidget, DatasetSpec } from "@/lib/api";
 import {
   COL_UNIT,
   CONTENT_WIDTH,
@@ -27,7 +28,6 @@ const BARS_PER_PAGE = 14;
 
 const INK = "#0f172a";
 const MUTED = "#526075";
-const PRIMARY = "#0f766e";
 const CARD_BORDER = "#e2e8f0";
 
 pdfMake.addVirtualFileSystem(pdfFonts);
@@ -60,11 +60,11 @@ function pdfFilename(title: string) {
 }
 
 function estimateHeaderHeight(title: string, subtitle: string | null | undefined, innerWidth: number): number {
-  const titleCharsPerLine = Math.max(14, Math.floor(innerWidth / 6.2));
+  const titleCharsPerLine = Math.max(12, Math.floor(innerWidth / 6.8));
   const titleLines = Math.min(3, Math.max(1, Math.ceil((title || "Untitled").length / titleCharsPerLine)));
   const height = titleLines * 14 + 4;
   if (!subtitle) return height + 4;
-  const subCharsPerLine = Math.max(18, Math.floor(innerWidth / 4.8));
+  const subCharsPerLine = Math.max(18, Math.floor(innerWidth / 5));
   const subLines = Math.min(2, Math.max(1, Math.ceil(subtitle.length / subCharsPerLine)));
   return height + subLines * 11.5 + 6;
 }
@@ -121,6 +121,7 @@ async function renderPitchPng(
     const pixelHeight = Math.max(360, Math.round(2.5 * targetHeight));
     svg.setAttribute("width", String(Math.round(pixelHeight * aspectRatio)));
     svg.setAttribute("height", String(pixelHeight));
+    svg.setAttribute("font-family", "'Plus Jakarta Sans', system-ui, -apple-system, sans-serif");
     const markup = new XMLSerializer().serializeToString(svg);
     svgUrl = URL.createObjectURL(new Blob([markup], { type: "image/svg+xml;charset=utf-8" }));
   } finally {
@@ -152,9 +153,13 @@ function pngFigure(image: string, width: number, height: number): ContentImage {
   return { image, fit: [width, height], alignment: "center" };
 }
 
-function buildKpiBody(widget: DashboardWidget, availHeight: number): Content[] {
+function buildKpiBody(widget: DashboardWidget, innerWidth: number, availHeight: number): Content[] {
   const kpi = getKpiContent(widget.chart, widget.dataset);
-  const subtitleH = kpi.displayedSubtitle ? Math.min(14, availHeight * 0.28) : 0;
+  const subCharsPerLine = Math.max(16, Math.floor(innerWidth / 5.2));
+  const subLines = kpi.displayedSubtitle
+    ? Math.min(2, Math.max(1, Math.ceil(kpi.displayedSubtitle.length / subCharsPerLine)))
+    : 0;
+  const subtitleH = subLines > 0 ? Math.min(subLines * 12, availHeight * 0.34) : 0;
   const maxValueFont = Math.floor((availHeight - subtitleH) / 1.22);
   const valueFontSize = Math.max(12, Math.min(44, maxValueFont));
   const blockHeight = valueFontSize * 1.15 + subtitleH;
@@ -162,10 +167,19 @@ function buildKpiBody(widget: DashboardWidget, availHeight: number): Content[] {
 
   const body: Content[] = [
     {
-      text: `${kpi.formattedValue}${kpi.unitSuffix ? ` ${kpi.unitSuffix}` : ""}`,
-      fontSize: valueFontSize,
-      bold: true,
-      color: INK,
+      text: [
+        { text: kpi.formattedValue, fontSize: valueFontSize, bold: true, color: INK },
+        ...(kpi.unitSuffix
+          ? [
+              {
+                text: ` ${kpi.unitSuffix}`,
+                fontSize: Math.max(8.5, Math.min(12, Math.round(valueFontSize * 0.32))),
+                bold: false,
+                color: MUTED,
+              },
+            ]
+          : []),
+      ],
       alignment: "center",
       margin: [0, topPad, 0, kpi.displayedSubtitle ? 3 : 0],
     },
@@ -173,11 +187,78 @@ function buildKpiBody(widget: DashboardWidget, availHeight: number): Content[] {
   if (kpi.displayedSubtitle) {
     body.push({
       text: kpi.displayedSubtitle,
-      fontSize: Math.max(8, Math.min(10.5, subtitleH * 0.75)),
+      fontSize: Math.max(8, Math.min(10.5, (subtitleH / subLines) * 0.78)),
       color: MUTED,
       alignment: "center",
     });
   }
+  return body;
+}
+
+const TABLE_LAYOUT = {
+  hLineWidth: (i: number) => (i === 1 ? 0.75 : 0.5),
+  vLineWidth: () => 0,
+  hLineColor: () => CARD_BORDER,
+  paddingLeft: () => 5,
+  paddingRight: () => 5,
+  paddingTop: () => 3.5,
+  paddingBottom: () => 3.5,
+};
+
+function buildTableBody(dataset: DatasetSpec, availHeight: number): Content[] {
+  const cols = dataset.columns;
+  if (!cols.length) {
+    return [{ text: "No columns", fontSize: 9, color: MUTED, alignment: "center" }];
+  }
+
+  // Reserve space for header row (~18pt) and optional overflow note (~14pt).
+  const rowHeight = 16;
+  const maxRows = Math.max(1, Math.floor((availHeight - 32) / rowHeight));
+  const visibleRows = dataset.rows.slice(0, maxRows);
+  const hiddenCount = dataset.rows.length - visibleRows.length;
+
+  const colAlign = (type: string): "right" | "left" =>
+    type === "number" || type === "integer" ? "right" : "left";
+
+  const headerRow = cols.map((col) => ({
+    text: `${col.label}${col.unit ? ` (${col.unit})` : ""}`,
+    fontSize: 8,
+    bold: true,
+    color: INK,
+    fillColor: "#f1f5f9",
+    alignment: colAlign(col.type),
+  }));
+
+  const dataRows = visibleRows.map((row) =>
+    cols.map((col) => ({
+      text: formatCell(row[col.key], col.type),
+      fontSize: 8,
+      color: INK,
+      alignment: colAlign(col.type),
+    })),
+  );
+
+  const body: Content[] = [
+    {
+      layout: TABLE_LAYOUT,
+      table: {
+        headerRows: 1,
+        widths: cols.map(() => "*"),
+        body: [headerRow, ...dataRows],
+      },
+    },
+  ];
+
+  if (hiddenCount > 0) {
+    body.push({
+      text: `… ${hiddenCount} more row${hiddenCount === 1 ? "" : "s"}`,
+      fontSize: 8,
+      color: MUTED,
+      alignment: "right",
+      margin: [0, 4, 0, 0],
+    });
+  }
+
   return body;
 }
 
@@ -188,17 +269,26 @@ async function renderWidgetContent(
   overflowCharts: OverflowChart[],
 ): Promise<{ subtitle: string | null | undefined; body: Content[] }> {
   const { chart, dataset } = widget;
-  const cohort = chart.cohort_label ? "Cohort: " + chart.cohort_label + " · n = " + chart.cohort_size : null;
 
   if (chart.type === "kpi_card") {
-    const subtitle = getKpiContent(chart, dataset).displayedSubtitle;
-    const headerH = estimateHeaderHeight(chart.title, subtitle, innerWidth);
-    return { subtitle, body: buildKpiBody(widget, Math.max(16, innerHeight - headerH)) };
+    const headerH = estimateHeaderHeight(chart.title, null, innerWidth);
+    return {
+      subtitle: undefined,
+      body: buildKpiBody(widget, innerWidth, Math.max(16, innerHeight - headerH)),
+    };
+  }
+
+  if (chart.type === "table") {
+    const headerH = estimateHeaderHeight(chart.title, null, innerWidth);
+    return {
+      subtitle: undefined,
+      body: buildTableBody(dataset, Math.max(36, innerHeight - headerH)),
+    };
   }
 
   if (isPitchChart(chart.type)) {
     const legendH = chart.type === "shot_map" ? 18 : 0;
-    const headerH = estimateHeaderHeight(chart.title, cohort, innerWidth);
+    const headerH = estimateHeaderHeight(chart.title, null, innerWidth);
     const plotH = Math.max(48, innerHeight - headerH - legendH);
     const { dataUrl, aspectRatio } = await renderPitchPng(widget, plotH);
     const drawnH = Math.min(plotH, innerWidth / aspectRatio);
@@ -214,18 +304,16 @@ async function renderWidgetContent(
         text: SHOT_MAP_LEGEND.flatMap(({ label, color }) => [{ text: "● ", color }, `${label}    `]),
       });
     }
-    return { subtitle: cohort, body };
+    return { subtitle: undefined, body };
   }
 
-  let subtitle = cohort ?? chart.subtitle;
+  let subtitle: string | undefined;
   let barWindow: { start: number; end: number } | undefined;
 
   if (isHorizontalBarChart(chart, dataset) && dataset.rows.length > BARS_PER_PAGE) {
     const total = dataset.rows.length;
     barWindow = { start: Math.max(0, total - BARS_PER_PAGE), end: total };
-    subtitle = [chart.subtitle, `Top ${BARS_PER_PAGE} of ${total} · full list follows`]
-      .filter(Boolean)
-      .join(" · ");
+    subtitle = `Top ${BARS_PER_PAGE} of ${total} · full list follows`;
 
     const totalParts = Math.ceil(total / BARS_PER_PAGE);
     for (let part = 0; part < totalParts; part++) {
@@ -354,9 +442,7 @@ export async function downloadDashboardPdf(dashboard: DashboardDetail) {
   for (let i = 0; i < overflowCharts.length; i += 2) {
     const pair = [overflowCharts[i], overflowCharts[i + 1]].filter(Boolean);
     const cards: CardSpec[] = pair.map((item, colIdx) => {
-      const subtitle = [item.widget.chart.subtitle, `Part ${item.part} of ${item.totalParts}`]
-        .filter(Boolean)
-        .join(" · ");
+      const subtitle = `Part ${item.part} of ${item.totalParts}`;
       const headerH = estimateHeaderHeight(item.widget.chart.title, subtitle, contInnerW);
       const plotH = Math.max(120, contInnerH - headerH);
       return {
