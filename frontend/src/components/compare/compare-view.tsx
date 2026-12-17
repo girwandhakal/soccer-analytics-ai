@@ -9,7 +9,6 @@ import {
   fetchComparisonEntities,
   runComparison,
   type ComparisonEntities,
-  type ComparisonEntity,
   type ComparisonMode,
   type ComparisonResponse,
   type StageScope,
@@ -96,8 +95,6 @@ function EntityMatchupCard({
   options,
   selectedId,
   otherId,
-  entityStats,
-  minMinutes,
   onChange,
 }: {
   side: "A" | "B";
@@ -105,8 +102,6 @@ function EntityMatchupCard({
   options: Option[];
   selectedId: number | null;
   otherId: number | null;
-  entityStats: ComparisonEntity | null;
-  minMinutes: number;
   onChange: (id: number | null) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -204,30 +199,23 @@ function EntityMatchupCard({
           }}
           className="w-full rounded-xl border border-input bg-card py-2.5 pr-10 pl-9 text-sm font-semibold text-foreground outline-none transition-colors placeholder:font-normal placeholder:text-muted-foreground focus:border-foreground focus:ring-1 focus:ring-foreground"
         />
-        <div className="absolute top-1/2 right-2.5 flex -translate-y-1/2 items-center gap-1.5">
-          {entityStats && !entityStats.eligible && mode === "player" && (
-            <span className="rounded border border-foreground/30 bg-secondary px-1.5 py-0.5 text-[11px] font-semibold text-foreground">
-              &lt;{minMinutes}&apos;
-            </span>
-          )}
-          <button
-            type="button"
-            tabIndex={-1}
-            aria-label={`Toggle ${ariaLabel} list`}
-            onClick={() => {
-              setOpen((prev) => !prev);
-              setActiveIndex(0);
-            }}
-            className="rounded p-1 text-muted-foreground hover:text-foreground"
-          >
-            <ChevronDown
-              className={cn(
-                "size-4 transition-transform duration-150",
-                open && "rotate-180",
-              )}
-            />
-          </button>
-        </div>
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label={`Toggle ${ariaLabel} list`}
+          onClick={() => {
+            setOpen((prev) => !prev);
+            setActiveIndex(0);
+          }}
+          className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+        >
+          <ChevronDown
+            className={cn(
+              "size-4 transition-transform duration-150",
+              open && "rotate-180",
+            )}
+          />
+        </button>
 
         {open && (
           <ul
@@ -414,15 +402,6 @@ export function CompareView() {
     setB(second);
   };
 
-  const choosePreset = () => {
-    const [first, second] = preset(
-      options,
-      mode === "player" ? ["Messi", "Mbappé"] : ["France", "Argentina"],
-    );
-    setA(first);
-    setB(second);
-  };
-
   const swapEntities = () => {
     setA(b);
     setB(a);
@@ -447,8 +426,6 @@ export function CompareView() {
               options={options}
               selectedId={a}
               otherId={b}
-              entityStats={result?.entity_a ?? null}
-              minMinutes={minMinutes}
               onChange={setA}
             />
 
@@ -470,53 +447,41 @@ export function CompareView() {
               options={options}
               selectedId={b}
               otherId={a}
-              entityStats={result?.entity_b ?? null}
-              minMinutes={minMinutes}
               onChange={setB}
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border pb-4">
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5 border-b border-border pb-4">
+            <LabeledSquashToggle
+              label="Compare"
+              value={mode}
+              onChange={chooseMode}
+              options={[
+                { value: "player", label: "Players" },
+                { value: "team", label: "Teams" },
+              ]}
+            />
+            <LabeledSquashToggle
+              label="Stage"
+              value={stage}
+              onChange={setStage}
+              options={[
+                { value: "all", label: "All" },
+                { value: "group", label: "Group" },
+                { value: "knockout", label: "Knockout" },
+              ]}
+            />
+            {mode === "player" && (
               <LabeledSquashToggle
-                label="Compare"
-                value={mode}
-                onChange={chooseMode}
-                options={[
-                  { value: "player", label: "Players" },
-                  { value: "team", label: "Teams" },
-                ]}
+                label="Min"
+                value={minutes}
+                onChange={setMinutes}
+                options={["90", "180", "270"].map((v) => ({
+                  value: v,
+                  label: `${v}'`,
+                }))}
               />
-              <LabeledSquashToggle
-                label="Stage"
-                value={stage}
-                onChange={setStage}
-                options={[
-                  { value: "all", label: "All" },
-                  { value: "group", label: "Group" },
-                  { value: "knockout", label: "Knockout" },
-                ]}
-              />
-              {mode === "player" && (
-                <LabeledSquashToggle
-                  label="Min"
-                  value={minutes}
-                  onChange={setMinutes}
-                  options={["90", "180", "270"].map((v) => ({
-                    value: v,
-                    label: `${v}'`,
-                  }))}
-                />
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={choosePreset}
-              className="rounded-lg border border-input bg-card px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:border-foreground hover:ring-1 hover:ring-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-            >
-              {mode === "player" ? "Messi vs Mbappé" : "France vs Argentina"}
-            </button>
+            )}
           </div>
         </section>
 

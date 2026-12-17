@@ -20,6 +20,7 @@ const PLAYER_COLORS = {
 const SCORING_METRICS = ["xg", "npxg", "goals", "shots"];
 const SCORING_GRID = "grid gap-3 sm:grid-cols-2 xl:grid-cols-4";
 const OTHER_METRICS_GRID = "grid gap-3 sm:grid-cols-2 lg:grid-cols-3";
+const METRIC_DECIMALS = 2;
 
 const SHORT_NAMES = new Map([
   ["Lionel Andrés Messi Cuccittini", "Messi"],
@@ -32,8 +33,13 @@ function compactName(entity: ComparisonEntity): string {
 
 function formatMetricValue(value: number | null, unit: string): string {
   if (value === null || !Number.isFinite(value)) return "—";
-  const formatted = value.toFixed(2);
+  const formatted = value.toFixed(METRIC_DECIMALS);
   return unit === "%" ? `${formatted}%` : formatted;
+}
+
+function roundMetricValue(value: number | null): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  return Number(value.toFixed(METRIC_DECIMALS));
 }
 
 function PlayerMetricRow({
@@ -111,12 +117,10 @@ function MetricCard({
   nameA: string;
   nameB: string;
 }) {
-  const valueA = Number.isFinite(metric.value_a) ? metric.value_a : null;
-  const valueB = Number.isFinite(metric.value_b) ? metric.value_b : null;
-  // Compare the displayed values so a badge can never award a lead on a visible tie.
-  const delta = valueA === null || valueB === null
-    ? null
-    : Number(valueA.toFixed(2)) - Number(valueB.toFixed(2));
+  // Use the same precision for the rows, badge, and bars so visible ties look equal.
+  const valueA = roundMetricValue(metric.value_a);
+  const valueB = roundMetricValue(metric.value_b);
+  const delta = valueA === null || valueB === null ? null : valueA - valueB;
   const leader = delta === null || delta === 0 ? null : delta > 0 ? "A" : "B";
   const maxValue = Math.max(valueA ?? 0, valueB ?? 0);
 
@@ -223,9 +227,6 @@ export function DeltaKpiGrid({
 
   return (
     <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        Bars are scaled within each metric.
-      </p>
       <div className={SCORING_GRID}>
         {metrics.filter((metric) => SCORING_METRICS.includes(metric.key)).map(renderCard)}
       </div>
@@ -260,7 +261,6 @@ function MetricCardSkeleton() {
 export function DeltaKpiGridSkeleton() {
   return (
     <div className="space-y-3" role="status" aria-label="Loading comparison metrics">
-      <div className="h-4 w-48 animate-pulse rounded bg-secondary" />
       <div className={SCORING_GRID}>
         {SCORING_METRICS.map((key) => <MetricCardSkeleton key={key} />)}
       </div>
