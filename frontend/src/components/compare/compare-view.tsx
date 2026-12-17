@@ -15,7 +15,7 @@ import {
   type StageScope,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { DeltaKpiGrid, DeltaKpiGridSkeleton } from "./delta-kpi-grid";
+import { DeltaKpiGrid, DeltaKpiGridSkeleton, DeltaKpiLegend } from "./delta-kpi-grid";
 
 type Option = {
   id: number;
@@ -551,14 +551,20 @@ export function CompareView() {
                 {result && (
                   <>
                     <section aria-label="Metric differences" className="space-y-3">
-                      <h2 className="text-base font-semibold tracking-tight text-foreground">
-                        Per-90 metrics
-                      </h2>
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <h2 className="text-base font-semibold tracking-tight text-foreground">
+                          Per-90 metrics
+                        </h2>
+                        <DeltaKpiLegend
+                          nameA={result.entity_a.entity_name}
+                          nameB={result.entity_b.entity_name}
+                        />
+                      </div>
 
                       <DeltaKpiGrid
                         metrics={result.deltas}
-                        nameA={result.entity_a.entity_name}
-                        nameB={result.entity_b.entity_name}
+                        entityA={result.entity_a}
+                        entityB={result.entity_b}
                       />
                     </section>
 
@@ -635,7 +641,7 @@ export function CompareView() {
                     <h2 className="text-base font-semibold tracking-tight text-foreground">
                       Per-90 metrics
                     </h2>
-                    <DeltaKpiGridSkeleton count={8} />
+                    <DeltaKpiGridSkeleton />
                   </section>
 
                   <section aria-label="Loading charts" className="space-y-3">

@@ -108,6 +108,7 @@ export type ComparisonResponse = {
 
 export type ComparisonEntity = {
   entity_id: number; entity_name: string; team_name: string; role_bucket: string | null;
+  nickname?: string | null;
   matches_played: number; minutes_played: number; eligible: boolean;
   totals: Record<string, number>; per90: Record<string, number | null>; percentiles: Record<string, number | null>;
 };

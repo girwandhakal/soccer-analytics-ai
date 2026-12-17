@@ -72,7 +72,10 @@ class TestComparisons(unittest.TestCase):
                 subject(3, "C", 1.0, True)]
         conn = MagicMock()
         conn.__enter__.return_value = conn
-        conn.execute.return_value.fetchall.return_value = rows
+        conn.execute.return_value.fetchall.side_effect = [
+            rows, [{"player_id": 1, "player_nickname": "Player A"}],
+            rows, [{"player_id": 1, "player_nickname": "Player A"}],
+        ]
         with patch("backend.api.comparisons.psycopg.connect", return_value=conn), \
              patch("backend.api.comparisons._shots") as shots:
             shots.side_effect = lambda _conn, _req, id: _dataset(
@@ -87,9 +90,11 @@ class TestComparisons(unittest.TestCase):
         self.assertEqual(result.benchmark.means["xg"], 0.875)
         self.assertEqual(result.deltas[0].delta, 0.5)
         self.assertEqual(reverse.deltas[0].delta, -0.5)
+        self.assertEqual(result.entity_a.nickname, "Player A")
+        self.assertIsNone(result.entity_b.nickname)
         self.assertEqual(result.charts[2].secondary_data_source, result.shots_b.id)
         self.assertEqual(result.charts[0].benchmark_values, [50] * len(METRICS))
-        self.assertEqual(conn.execute.call_args.args[1]["stage"], "knockout")
+        self.assertEqual(conn.execute.call_args_list[0].args[1]["stage"], "knockout")
 
     def test_knockout_rates_match_independent_database_totals(self) -> None:
         try:
