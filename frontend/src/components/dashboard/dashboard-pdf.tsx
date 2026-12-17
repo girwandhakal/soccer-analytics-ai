@@ -108,6 +108,7 @@ async function renderPitchPng(
     flushSync(() =>
       root.render(
         <PitchChart
+          staticFrame
           chart={widget.chart}
           dataset={widget.dataset}
           secondaryDataset={widget.secondary_dataset ?? undefined}

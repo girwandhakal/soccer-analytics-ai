@@ -18,6 +18,10 @@ ID_COLUMN_PATTERN = re.compile(r"(^id$|_id$)")
 DATE_STRING_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
+SEQUENCE_COORDINATE_SYSTEM = "StatsBomb 120x80 (possession-team attacking right)"
+SEQUENCE_SEARCH_MODES = ("hybrid_vector", "spatial_similarity", "fts_fallback")
+
+
 class ChartValidationError(ValueError):
     """Raised when a chart spec references invalid datasets, types, or columns."""
 
@@ -169,6 +173,22 @@ def validate_charts_against_datasets(
                 for key in (chart.x_key, chart.y_key, chart.size_key, chart.color_key, chart.label_key):
                     if key and key not in second_keys:
                         raise ChartValidationError(f"Chart '{chart.id}' is missing '{key}' in its second dataset.")
+        elif chart.type == "sequence_map":
+            secondary = dataset_map.get(chart.secondary_data_source or "")
+            if secondary is None or secondary is ds:
+                raise ChartValidationError(f"Chart '{chart.id}' requires a separate sequence events dataset.")
+            for target, required in (
+                (ds, {"possession_uid", "match_label", "team_name"}),
+                (secondary, {"possession_uid", "step_index", "x", "y", "type_name"}),
+            ):
+                missing = required - {column.key for column in target.columns}
+                if missing:
+                    raise ChartValidationError(f"Dataset '{target.id}' is missing columns {sorted(missing)}.")
+                provenance = target.provenance
+                if provenance.coordinate_system != SEQUENCE_COORDINATE_SYSTEM or not any(
+                    mode in (provenance.scope_note or "") for mode in SEQUENCE_SEARCH_MODES
+                ):
+                    raise ChartValidationError(f"Dataset '{target.id}' requires sequence orientation and search mode.")
         elif chart.type == "pass_network":
             _require_key(chart.x_key, "x_key")
             _require_key(chart.y_key, "y_key")

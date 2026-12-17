@@ -3,7 +3,7 @@
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 ChartType = Literal[
@@ -18,6 +18,7 @@ ChartType = Literal[
     "pizza_chart",
     "heatmap_matrix",
     "shot_map",
+    "sequence_map",
     "dual_shot_map",
     "pass_network",
     "pitch_heatmap",
@@ -27,6 +28,10 @@ ChartType = Literal[
 ]
 ColumnType = Literal["string", "number", "integer", "boolean", "date"]
 TurnStatus = Literal["answered", "partial", "clarification", "unanswerable", "error"]
+
+
+SequenceSearchMode = Literal["hybrid_vector", "spatial_similarity", "fts_fallback"]
+SequenceOutcome = Literal["any", "shot", "goal"]
 
 
 class DatasetColumn(BaseModel):
@@ -41,6 +46,7 @@ class DatasetProvenance(BaseModel):
     season_id: int = 106
     metric_catalog_version: str = "v1.0.0"
     generated_sql: str | None = None
+    dataset_revision: str | None = None
     truncated: bool = False
     coordinate_system: str | None = None
     scope_note: str | None = None
@@ -91,6 +97,53 @@ class ChartSpec(BaseModel):
     cohort_label: str | None = None
     cohort_size: int | None = None
     comparison_labels: list[str] = Field(default_factory=list)
+
+
+class SequenceFilters(BaseModel):
+    competition_id: int = Field(default=43, gt=0)
+    season_id: int = Field(default=106, gt=0)
+    match_id: int | None = Field(default=None, gt=0)
+    team_id: int | None = Field(default=None, gt=0)
+    stage_name: str | None = Field(default=None, max_length=100)
+    play_pattern: str | None = Field(default=None, max_length=100)
+    involved_player_ids: list[int] = Field(default_factory=list, max_length=20)
+    ended_in_shot: bool | None = None
+    ended_in_goal: bool | None = None
+
+
+class SequenceSearchRequest(BaseModel):
+    query: str | None = Field(default=None, min_length=1, max_length=2048)
+    reference_possession_uid: str | None = Field(default=None, pattern=r"^[0-9]+_[0-9]+$")
+    filters: SequenceFilters = Field(default_factory=SequenceFilters)
+    top_k: int = Field(default=5, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def _require_query_or_reference(self) -> "SequenceSearchRequest":
+        if self.query is not None:
+            self.query = self.query.strip()
+            if not self.query:
+                raise ValueError("Tactical query must not be blank.")
+        if self.query is None and self.reference_possession_uid is None:
+            raise ValueError("Provide a tactical query or a reference possession.")
+        return self
+
+
+class SequenceSearchResponse(BaseModel):
+    datasets: list[DatasetSpec] = Field(min_length=2, max_length=2)
+    charts: list[ChartSpec] = Field(min_length=1, max_length=1)
+    search_mode: SequenceSearchMode
+    scope_note: str
+    model_version: str
+    cache_hit: bool = False
+
+
+class SystemStatus(BaseModel):
+    pgvector: bool
+    valkey: bool
+    bentoml: bool
+    indexed_sequence_count: int
+    circuit_breaker: Literal["closed", "open", "half_open"]
+    model_version: str
 
 
 class ComparisonRequest(BaseModel):
