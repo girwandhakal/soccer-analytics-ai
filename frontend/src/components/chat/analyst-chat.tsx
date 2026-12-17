@@ -14,8 +14,8 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Trash2,
 } from "lucide-react";
+import { HoldToDeleteButton } from "@/components/hold-to-delete-button";
 import { Thread } from "@/components/thread.aui";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
 import {
@@ -481,16 +481,11 @@ export function AnalystChat() {
                     >
                       {c.title}
                     </button>
-                    <button
-                      type="button"
+                    <HoldToDeleteButton
+                      title={c.title}
                       disabled={busy}
-                      onClick={() => void handleDeleteConversation(c.conversation_id)}
-                      aria-label={`Delete ${c.title}`}
-                      title={`Delete ${c.title}`}
-                      className="shrink-0 rounded-md p-1.5 text-muted-foreground opacity-100 sm:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 hover:text-destructive disabled:pointer-events-none motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-110 motion-safe:active:scale-90"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                      onConfirm={() => void handleDeleteConversation(c.conversation_id)}
+                    />
                   </div>
                 );
               })

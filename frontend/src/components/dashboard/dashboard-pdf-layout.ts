@@ -48,7 +48,8 @@ export function paginateWidgets(widgets: DashboardWidget[]): PlacedWidget[][] {
     const page: PlacedWidget[] = [];
     const nextRemaining: DashboardWidget[] = [];
 
-    for (const widget of remaining) {
+    for (let i = 0; i < remaining.length; i++) {
+      const widget = remaining[i];
       const h = Math.max(1, widget.h);
       const relTop = widget.y - pageTop;
       const top = relTop * (BASE_ROW_UNIT + GRID_GAP);
@@ -57,7 +58,10 @@ export function paginateWidgets(widgets: DashboardWidget[]): PlacedWidget[][] {
       if (page.length === 0 || top + height <= SAFE_PAGE_HEIGHT) {
         page.push({ widget, top, height });
       } else {
-        nextRemaining.push(widget);
+        // Stop packing this page on the first overflow so later widgets
+        // don't jump ahead of earlier-row widgets onto the previous page.
+        nextRemaining.push(...remaining.slice(i));
+        break;
       }
     }
 
@@ -68,13 +72,28 @@ export function paginateWidgets(widgets: DashboardWidget[]): PlacedWidget[][] {
   return pages;
 }
 
+export type PdfPageBreak = {
+  pageNumber: number;
+  y: number;
+};
+
 /**
- * Return the grid row `y` where PDF Page 1 ends (below all Page 1 widgets),
- * or `null` if all widgets fit on Page 1.
+ * Return the grid row `y` where each PDF page ends (for every page that
+ * overflows onto a following page), or `[]` if all widgets fit on Page 1.
  */
-export function getPdfPageBreakY(widgets: DashboardWidget[]): number | null {
-  if (widgets.length === 0) return null;
+export function getPdfPageBreaks(widgets: DashboardWidget[]): PdfPageBreak[] {
+  if (widgets.length === 0) return [];
   const pages = paginateWidgets(widgets);
-  if (pages.length < 2 || pages[0].length === 0) return null;
-  return Math.max(...pages[0].map((p) => p.widget.y + Math.max(1, p.widget.h)));
+  if (pages.length < 2) return [];
+
+  const breaks: PdfPageBreak[] = [];
+  for (let i = 0; i < pages.length - 1; i++) {
+    const page = pages[i];
+    if (page.length === 0) continue;
+    breaks.push({
+      pageNumber: i + 1,
+      y: Math.max(...page.map((p) => p.widget.y + Math.max(1, p.widget.h))),
+    });
+  }
+  return breaks;
 }

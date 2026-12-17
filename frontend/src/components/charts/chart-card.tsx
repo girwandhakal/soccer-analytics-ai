@@ -14,11 +14,23 @@ import {
 import { cn } from "@/lib/utils";
 import { DataTable } from "./data-table";
 
-export function ChartSkeleton({ label = "Preparing chart..." }: { label?: string }) {
+export function ChartSkeleton({
+  label = "Preparing chart...",
+  animate = true,
+  className,
+}: {
+  label?: string;
+  animate?: boolean;
+  className?: string;
+}) {
   const barWidths = ["84%", "68%", "56%", "42%", "28%"];
   return (
     <div
-      className="chart-card-in my-2 rounded-xl border border-border bg-card p-5 shadow-xs"
+      className={cn(
+        "rounded-xl border border-border bg-card p-5 shadow-xs",
+        animate && "chart-card-in",
+        className ?? "my-2",
+      )}
       role="status"
       aria-label={label}
     >

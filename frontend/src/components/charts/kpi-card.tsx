@@ -40,8 +40,8 @@ export function getKpiContent(chart: ChartSpec, dataset: DatasetSpec) {
   const contextValue = labelKey && row[labelKey] != null ? String(row[labelKey]) : null;
   const unitSuffix = valueCol?.unit && valueCol.unit !== "%" ? valueCol.unit : null;
 
-  const displayedSubtitle = chart.subtitle?.trim() || valueCol?.label || "";
-  return { formattedValue, unitSuffix, contextValue, displayedSubtitle };
+  const displayedSubtitle = chart.subtitle?.trim() || contextValue || valueCol?.label || "";
+  return { formattedValue, unitSuffix, displayedSubtitle };
 }
 
 export function KpiCard({
@@ -55,7 +55,7 @@ export function KpiCard({
   fillContainer?: boolean;
   onUpdateSubtitle?: (subtitle: string) => void;
 }) {
-  const { formattedValue, unitSuffix, contextValue, displayedSubtitle } = getKpiContent(chart, dataset);
+  const { formattedValue, unitSuffix, displayedSubtitle } = getKpiContent(chart, dataset);
   const [editingSubtitle, setEditingSubtitle] = useState(false);
   const [subtitleDraft, setSubtitleDraft] = useState(displayedSubtitle);
 
@@ -129,12 +129,6 @@ export function KpiCard({
           displayedSubtitle && (
             <span className="text-xs font-medium text-muted-foreground">{displayedSubtitle}</span>
           )
-        )}
-
-        {contextValue && (
-          <span className="inline-flex items-center rounded-full bg-accent px-2 py-0.5 text-xs font-medium text-primary">
-            {contextValue}
-          </span>
         )}
       </div>
     </div>

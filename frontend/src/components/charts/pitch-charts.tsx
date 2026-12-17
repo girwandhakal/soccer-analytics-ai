@@ -467,17 +467,6 @@ export function PitchChart({
         ) : (
           <span />
         )}
-
-        {tooltip && tooltip.clientX == null && (
-          <div className="whitespace-nowrap rounded-sm border border-border bg-background px-2.5 py-1 text-foreground tabular-nums">
-            <span className="font-medium">{tooltip.title}</span>
-            {tooltip.lines.length > 0 && (
-              <span className="ml-2 text-muted-foreground">
-                {tooltip.lines.join(" · ")}
-              </span>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

@@ -232,6 +232,10 @@
     .pitch-draw-in {
       animation: pitch-element-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
     }
+
+    .nav-pill-squash {
+      animation: nav-pill-squash 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
   }
 }
 
@@ -372,6 +376,24 @@
   to {
     opacity: 1;
     transform: scale(1);
+  }
+}
+
+@keyframes nav-pill-squash {
+  0% {
+    transform: scaleX(1) scaleY(1);
+  }
+  28% {
+    transform: scaleX(1.16) scaleY(0.84);
+  }
+  62% {
+    transform: scaleX(0.93) scaleY(1.06);
+  }
+  84% {
+    transform: scaleX(1.02) scaleY(0.99);
+  }
+  100% {
+    transform: scaleX(1) scaleY(1);
   }
 }
 
