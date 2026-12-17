@@ -123,6 +123,7 @@ class CohortBenchmark(BaseModel):
 class ComparisonEntity(BaseModel):
     entity_id: int
     entity_name: str
+    nickname: str | None = None
     team_name: str
     role_bucket: str | None
     matches_played: int

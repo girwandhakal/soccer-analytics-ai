@@ -17,7 +17,7 @@ from data.ingestion.db import resolve_dsn
 METRICS = (
     ("xg", "xG", "xG/90"),
     ("npxg", "Non-penalty xG", "npxG/90"),
-    ("xa", "Expected assists", "xA/90"),
+    ("xa", "xA", "xA/90"),
     ("goals", "Goals", "Goals/90"),
     ("shots", "Shots", "Shots/90"),
     ("progressive_passes", "Progressive passes", "Prog. passes/90"),
@@ -133,11 +133,12 @@ def _shots(conn: psycopg.Connection, request: ComparisonRequest, entity_id: int)
                     f"Stage: {request.stage_scope}; shootouts excluded")
 
 
-def _entity(row: dict[str, Any]) -> ComparisonEntity:
+def _entity(row: dict[str, Any], nickname: str | None) -> ComparisonEntity:
     keys = [key for key, _, _ in METRICS]
     return ComparisonEntity(
         **{key: row[key] for key in ("entity_id", "entity_name", "team_name", "role_bucket",
                                      "matches_played", "minutes_played", "eligible")},
+        nickname=nickname,
         totals={key: row[key] for key in keys},
         per90={key: row[f"{key}_per90"] for key in keys},
         percentiles={key: row[f"{key}_percentile"] for key in keys},
@@ -159,6 +160,15 @@ def run_comparison(request: ComparisonRequest, dsn: str | None = None) -> Compar
         a, b = by_id[request.entity_a_id], by_id[request.entity_b_id]
         shots_a = _shots(conn, request, request.entity_a_id)
         shots_b = _shots(conn, request, request.entity_b_id)
+        nicknames = {}
+        if request.mode == "player":
+            nicknames = {
+                row["player_id"]: row["player_nickname"]
+                for row in conn.execute(
+                    "SELECT player_id, player_nickname FROM core.players WHERE player_id IN (%s, %s)",
+                    (request.entity_a_id, request.entity_b_id),
+                ).fetchall()
+            }
 
     cohort = [r for r in rows if r["eligible"]]
     if request.mode == "player":
@@ -192,7 +202,7 @@ def run_comparison(request: ComparisonRequest, dsn: str | None = None) -> Compar
                      [{k: r[k] for k in ["entity_name", *percentile_keys]} for r in (a, b)],
                      ["entity_name", *percentile_keys], scope=scope)
     for column, (_, label, _) in zip(radar.columns[1:], METRICS):
-        column.label = label.replace("Expected assists", "xA").replace("Tackles + interceptions", "Tackles + int.")
+        column.label = label.replace("Tackles + interceptions", "Tackles + int.")
     scatter_keys = ["entity_id", "entity_name", "xg_per90", "shots_per90"]
     scatter = _dataset("compare_scatter", "Cohort shot production",
                        [{k: r[k] for k in scatter_keys} for r in rows
@@ -219,7 +229,9 @@ def run_comparison(request: ComparisonRequest, dsn: str | None = None) -> Compar
     datasets = [radar, scatter, shots_a, shots_b]
     validate_charts_against_datasets(charts, datasets)
     return ComparisonResponse(
-        entity_a=_entity(a), entity_b=_entity(b), cohort_label=cohort_label, cohort_size=len(cohort),
+        entity_a=_entity(a, nicknames.get(request.entity_a_id)),
+        entity_b=_entity(b, nicknames.get(request.entity_b_id)),
+        cohort_label=cohort_label, cohort_size=len(cohort),
         benchmark=CohortBenchmark(cohort_label=cohort_label, cohort_size=len(cohort), means=means, medians=medians),
         deltas=deltas, shots_a=shots_a, shots_b=shots_b, cohort_scatter=scatter, datasets=datasets, charts=charts,
     )
