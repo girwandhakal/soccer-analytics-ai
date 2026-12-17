@@ -87,7 +87,7 @@ function AddToDashboardPicker({
   useEffect(() => {
     const unsubscribe = subscribeDashboardsCache(setDashboards);
     if (getCachedDashboards() === null) {
-      // Warm the shared dashboard cache on mount so opening the picker never flashes a loading state.
+      // Start fetching before the picker opens.
       listDashboards().catch(() => {});
     }
     return unsubscribe;
@@ -215,7 +215,7 @@ function AddToDashboardPicker({
       >
         <div
           className={cn(
-            "flex w-full items-center justify-between gap-2 motion-safe:transition-[height,padding] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+            "flex w-full items-center justify-between gap-2",
             open ? "h-9 pr-2 pl-3" : "h-[26px] px-2.5",
           )}
         >
@@ -276,14 +276,13 @@ function AddToDashboardPicker({
         >
           <div className="min-h-0 overflow-hidden">
             <div className="border-t border-border">
-              {error && (
-                <p className="px-3 pt-2 text-xs text-destructive">{error}</p>
-              )}
-              {loadingList ? (
-                <div className="px-3 py-2.5 text-xs text-muted-foreground">Loading...</div>
-              ) : dashboards.length > 0 ? (
-                <div className="max-h-48 space-y-0.5 overflow-y-auto p-1.5">
-                  {dashboards.map((d) => {
+              {/* Keep the footer in place while the first dashboard list loads. */}
+              <div className="h-28 space-y-0.5 overflow-y-auto overscroll-contain p-1.5">
+                {error && <p role="alert" className="px-1.5 py-1.5 text-xs text-destructive">{error}</p>}
+                {loadingList ? (
+                  <p className="px-1.5 py-1.5 text-xs text-muted-foreground">Loading...</p>
+                ) : (
+                  dashboards.map((d) => {
                     const isPinned = savedDashboard?.id === d.dashboard_id;
                     return (
                       <button
@@ -305,9 +304,9 @@ function AddToDashboardPicker({
                         ) : null}
                       </button>
                     );
-                  })}
-                </div>
-              ) : null}
+                  })
+                )}
+              </div>
               <div className="border-t border-border p-1.5">
                 <button
                   type="button"

@@ -420,20 +420,23 @@ export function buildChartOption(
           const item = params as { data?: { value: [number, number, string, number] } };
           const d = item.data?.value;
           if (!d) return "";
-          return `${d[2] ? `<b>${d[2]}</b><br/>` : ""}${colLabel(dataset, xKey)}: ${d[0]}<br/>${colLabel(dataset, yKey)}: ${d[1]}`;
+          return `${d[2] ? `<b>${d[2]}</b><br/>` : ""}${colLabel(dataset, xKey)}: ${d[0].toFixed(2)}<br/>${colLabel(dataset, yKey)}: ${d[1].toFixed(2)}`;
         },
       },
-      grid: { left: 54, right: 28, top: 24, bottom: 44 },
+      grid: { left: 62, right: 28, top: 24, bottom: 48 },
       xAxis: {
         type: "value",
         name: colLabel(dataset, xKey),
         nameLocation: "middle",
-        nameGap: 26,
+        nameGap: 30,
         splitLine: { lineStyle: { color: "rgba(15,23,42,0.08)" } },
       },
       yAxis: {
         type: "value",
         name: colLabel(dataset, yKey),
+        nameLocation: "middle",
+        nameGap: 40,
+        nameRotate: 90,
         splitLine: { lineStyle: { color: "rgba(15,23,42,0.08)" } },
       },
       series: [
