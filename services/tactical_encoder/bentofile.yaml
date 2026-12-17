@@ -1,0 +1,7 @@
+service: "service:TacticalEncoder"
+include:
+  - "service.py"
+  - "export_onnx.py"
+  - "artifacts/"
+python:
+  requirements_txt: requirements.txt
