@@ -1,5 +1,6 @@
 import type * as echarts from "echarts";
 import type { ChartSpec, DatasetSpec, JsonScalar } from "@/lib/api";
+import { buildComparisonProfileOption } from "./comparison-profile-options";
 
 const SERIES_COLORS = ["#0f766e", "#e11d48", "#1e293b", "#0284c7", "#d97706"];
 
@@ -42,6 +43,7 @@ function buildReferenceMarkLine(
       fontSize: 10,
       fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif",
       formatter: "{b}",
+      position: chart.cohort_label ? "insideEndTop" as const : undefined,
     },
     data,
   };
@@ -96,6 +98,12 @@ export function buildChartOption(
     textStyle: { color: "#0f172a", fontFamily: "'Plus Jakarta Sans', system-ui, sans-serif", fontSize: 12 },
   };
   const highlights = new Set((chart.highlight_values ?? []).map((v) => v.toLowerCase()));
+
+  if (chart.cohort_label && (chart.type === "radar_chart" || chart.type === "pizza_chart")) {
+    return buildComparisonProfileOption(chart, dataset, SERIES_COLORS, {
+      textStyle: baseTextStyle, tooltip: tooltipBase,
+    });
+  }
 
   if (chart.type === "bar_chart") {
     const { xKey, effectiveYKey, isHorizontal } = resolveBarAxes(chart, dataset);
@@ -447,13 +455,22 @@ export function buildChartOption(
             : undefined,
           labelLayout: { hideOverlap: true },
           markLine: buildReferenceMarkLine(chart, quadrantDefaults),
-          data: dataset.rows.map((r) => {
+          data: [...dataset.rows].sort((a, b) => {
+            if (!chart.cohort_label || !labelKey) return 0;
+            return Number(highlights.has(String(a[labelKey]).toLowerCase())) -
+              Number(highlights.has(String(b[labelKey]).toLowerCase()));
+          }).map((r) => {
             const label = labelKey ? String(r[labelKey] ?? "") : "";
             const highlighted = highlights.has(label.toLowerCase());
+            const highlightIndex = [...highlights].indexOf(label.toLowerCase());
             return {
               value: [num(r[xKey]), num(r[yKey]), label, sizeKey ? num(r[sizeKey], 1) : 1],
+              symbolSize: chart.cohort_label && highlighted ? 15 : undefined,
+              label: chart.cohort_label && highlighted ? { show: true, position: "top", formatter: "{@[2]}" } : undefined,
               itemStyle: {
-                color: highlighted ? "#e11d48" : "#0f766e",
+                color: chart.cohort_label
+                  ? highlighted ? SERIES_COLORS[highlightIndex] : "#94a3b8"
+                  : highlighted ? "#e11d48" : "#0f766e",
                 opacity: highlighted || highlights.size === 0 ? 0.85 : 0.45,
                 borderColor: "#ffffff",
                 borderWidth: 1,

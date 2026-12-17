@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as echarts from "echarts";
 import type { ChartSpec, DatasetSpec } from "@/lib/api";
 import { ChartCard } from "./chart-card";
@@ -104,6 +104,7 @@ export function ChartRenderer({
   dataset,
   secondaryDataset,
   fillContainer = false,
+  headerAction,
   onRename,
   onUpdateSubtitle,
   onDelete,
@@ -112,6 +113,7 @@ export function ChartRenderer({
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
   fillContainer?: boolean;
+  headerAction?: ReactNode;
   onRename?: (title: string) => void;
   onUpdateSubtitle?: (subtitle: string) => void;
   onDelete?: () => void;
@@ -122,6 +124,7 @@ export function ChartRenderer({
       dataset={dataset}
       secondaryDataset={secondaryDataset}
       isDashboard={fillContainer}
+      headerAction={headerAction}
       onRename={onRename}
       onDelete={onDelete}
     >

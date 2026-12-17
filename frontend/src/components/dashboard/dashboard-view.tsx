@@ -403,7 +403,7 @@ export function DashboardView({
         className={cn(
           "flex shrink-0 flex-col border-r motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
           sidebarOpen
-            ? "w-64 border-border bg-card/80"
+            ? "w-64 border-border bg-card/85"
             : "w-12 border-transparent bg-transparent",
         )}
       >
@@ -413,14 +413,14 @@ export function DashboardView({
             onClick={onNavigateChat}
             className="group flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm"
           >
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
               <CircleDot
                 aria-hidden="true"
                 className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45"
               />
             </span>
             <span className={cn("whitespace-nowrap", !sidebarOpen && "sr-only")}>
-              World Cup <span className="font-medium text-muted-foreground">2022</span>
+              World Cup <span className="font-normal text-muted-foreground">2022</span>
             </span>
           </button>
           {sidebarOpen && (
@@ -442,7 +442,7 @@ export function DashboardView({
                 disabled={busy}
                 onClick={handleNewDashboard}
                 aria-label="New Dashboard"
-                className="group/new flex w-full items-center gap-2 rounded-lg border border-dashed border-border/80 px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:border-primary/40 hover:bg-accent/50 hover:text-primary disabled:opacity-50 motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.98]"
+                className="group/new flex w-full items-center gap-2 rounded-lg border border-dashed border-input px-3 py-2 text-left text-xs font-medium text-foreground hover:border-foreground hover:bg-card disabled:opacity-50 motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.98]"
               >
                 <Plus className="size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-hover/new:motion-safe:rotate-90" />
                 <span>New Dashboard</span>
@@ -454,7 +454,7 @@ export function DashboardView({
                       key={idx}
                       className="flex h-8 items-center rounded-lg px-3"
                     >
-                      <div className={cn("h-3 animate-pulse rounded bg-secondary/80", w)} />
+                      <div className={cn("h-3 animate-pulse rounded bg-secondary", w)} />
                     </div>
                   ))}
                 </div>
@@ -466,11 +466,11 @@ export function DashboardView({
                     <div
                       key={d.dashboard_id}
                       className={cn(
-                        "dashboard-item-in group flex items-center gap-1 rounded-lg pr-1 motion-safe:transition-[opacity,transform] motion-safe:duration-150",
+                        "dashboard-item-in group flex items-center gap-1 rounded-lg border pr-1 motion-safe:transition-[opacity,transform,border-color,background-color] motion-safe:duration-150",
                         isDeleting && "pointer-events-none scale-95 opacity-0",
                         selected
-                          ? "bg-accent text-primary"
-                          : "text-foreground hover:bg-secondary/80",
+                          ? "border-2 border-foreground bg-card text-foreground"
+                          : "border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground",
                       )}
                     >
                       <button
@@ -478,7 +478,7 @@ export function DashboardView({
                         onClick={() => selectDashboard(d.dashboard_id)}
                         className={cn(
                           "min-w-0 flex-1 truncate px-3 py-2 text-left text-xs motion-safe:transition-transform motion-safe:duration-100 motion-safe:active:scale-[0.98]",
-                          selected && "font-semibold",
+                          selected && "font-bold",
                         )}
                       >
                         {d.title}
@@ -510,7 +510,7 @@ export function DashboardView({
               onClick={handleNewDashboard}
               aria-label="New Dashboard"
               title="New Dashboard"
-              className="group/new rounded-lg p-1.5 text-muted-foreground hover:bg-accent/60 hover:text-primary disabled:opacity-50 motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
+              className="group/new rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground disabled:opacity-50 motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
             >
               <Plus className="size-4 motion-safe:transition-transform motion-safe:duration-200 group-hover/new:motion-safe:rotate-90" />
             </button>
@@ -526,10 +526,10 @@ export function DashboardView({
       >
         <div className="h-14 shrink-0" aria-hidden="true" />
 
-        <div className="py-3">
+        <div className="border-b border-border/70 py-3">
           <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-2 px-4 sm:px-8">
             {loading ? (
-              <div className="h-7 w-44 animate-pulse rounded-lg bg-secondary/80" aria-hidden="true" />
+              <div className="h-7 w-44 animate-pulse rounded-lg bg-secondary" aria-hidden="true" />
             ) : (
               <div className="inline-grid max-w-full items-center">
                 <span
@@ -568,9 +568,9 @@ export function DashboardView({
             {!loading && switchingSkeletonCount === null && (!active || active.widgets.length === 0) ? (
               <div
                 key={active?.dashboard_id ?? "empty"}
-                className="dashboard-canvas-in mx-auto mt-12 flex max-w-md flex-col items-center rounded-2xl border border-dashed border-border bg-card/70 px-6 py-12 text-center"
+                className="dashboard-canvas-in mx-auto mt-12 flex max-w-md flex-col items-center rounded-2xl border border-dashed border-foreground/25 bg-card px-6 py-12 text-center"
               >
-                <div className="mb-3 flex size-10 items-center justify-center rounded-xl bg-accent text-primary">
+                <div className="mb-3 flex size-10 items-center justify-center rounded-xl border-2 border-foreground bg-card text-foreground">
                   <LayoutDashboard className="size-5" />
                 </div>
                 <h2 className="text-base font-semibold text-foreground">No charts pinned yet</h2>
@@ -580,7 +580,7 @@ export function DashboardView({
                 <button
                   type="button"
                   onClick={onNavigateChat}
-                  className="mt-4 rounded-lg bg-primary px-4 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90 motion-safe:transition-transform motion-safe:duration-150 motion-safe:hover:scale-[1.02] motion-safe:active:scale-95"
+                  className="mt-4 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/85 motion-safe:transition-transform motion-safe:duration-150 motion-safe:hover:scale-[1.02] motion-safe:active:scale-95"
                 >
                   Go to Chat
                 </button>
@@ -649,7 +649,7 @@ export function DashboardView({
                           className={cn(
                             "min-w-0 rounded-xl motion-safe:transition-shadow motion-safe:duration-150",
                             isMovable &&
-                              "dashboard-drag-handle cursor-grab ring-2 ring-primary/35 active:cursor-grabbing",
+                              "dashboard-drag-handle cursor-grab ring-2 ring-foreground active:cursor-grabbing",
                           )}
                         >
                           <ChartRenderer

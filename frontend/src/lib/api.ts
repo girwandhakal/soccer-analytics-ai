@@ -10,6 +10,7 @@ export type ChartType =
   | "pizza_chart"
   | "heatmap_matrix"
   | "shot_map"
+  | "dual_shot_map"
   | "pass_network"
   | "pitch_heatmap"
   | "pass_sonar"
@@ -74,7 +75,52 @@ export type ChartSpec = {
   reference_lines?: ReferenceLine[];
   pitch_mode?: "full" | "attacking_half" | null;
   layout?: "full" | "half";
+  benchmark_values?: number[];
+  cohort_label?: string | null;
+  cohort_size?: number | null;
+  comparison_labels?: string[];
 };
+
+export type ComparisonMode = "player" | "team";
+export type StageScope = "all" | "group" | "knockout";
+export type ComparisonPlayer = {
+  player_id: number; player_name: string; team_name: string;
+  role_bucket: string | null; minutes_played: number;
+};
+export type ComparisonTeam = { team_id: number; team_name: string; matches_played: number };
+export type ComparisonEntities = { players: ComparisonPlayer[]; teams: ComparisonTeam[] };
+export type ComparisonRequest = {
+  mode: ComparisonMode; entity_a_id: number; entity_b_id: number;
+  stage_scope: StageScope; role_bucket: string | null; min_minutes: number;
+};
+export type ComparisonDeltaMetric = {
+  key: string; label: string; unit: string; value_a: number | null; value_b: number | null;
+  delta: number | null; pct_diff: number | null; cohort_avg: number | null;
+};
+export type ComparisonResponse = {
+  entity_a: ComparisonEntity;
+  entity_b: ComparisonEntity;
+  cohort_label: string; cohort_size: number;
+  benchmark: { cohort_label: string; cohort_size: number; means: Record<string, number | null>; medians: Record<string, number | null> };
+  deltas: ComparisonDeltaMetric[]; shots_a: DatasetSpec; shots_b: DatasetSpec;
+  cohort_scatter: DatasetSpec; datasets: DatasetSpec[]; charts: ChartSpec[];
+};
+
+export type ComparisonEntity = {
+  entity_id: number; entity_name: string; team_name: string; role_bucket: string | null;
+  matches_played: number; minutes_played: number; eligible: boolean;
+  totals: Record<string, number>; per90: Record<string, number | null>; percentiles: Record<string, number | null>;
+};
+
+export function fetchComparisonEntities(search = "", signal?: AbortSignal) {
+  return apiFetch<ComparisonEntities>("/api/v1/compare/entities?" + new URLSearchParams({ search }), { signal });
+}
+
+export function runComparison(request: ComparisonRequest, signal?: AbortSignal) {
+  return apiFetch<ComparisonResponse>("/api/v1/compare", {
+    method: "POST", body: JSON.stringify(request), signal,
+  });
+}
 
 export interface ReasoningStep {
   step: string;
@@ -447,15 +493,68 @@ export function subscribeToChatRecommendations(
   };
 }
 
-export async function listDashboards(): Promise<DashboardSummary[]> {
-  return apiFetch<DashboardSummary[]>("/api/v1/dashboards");
+let dashboardsCache: DashboardSummary[] | null = null;
+let dashboardsInflight: Promise<DashboardSummary[]> | null = null;
+const dashboardCacheListeners = new Set<(dashboards: DashboardSummary[]) => void>();
+
+function setDashboardsCache(next: DashboardSummary[]) {
+  dashboardsCache = next;
+  for (const listener of dashboardCacheListeners) {
+    listener(next);
+  }
+}
+
+export function getCachedDashboards(): DashboardSummary[] | null {
+  return dashboardsCache;
+}
+
+export function subscribeDashboardsCache(
+  listener: (dashboards: DashboardSummary[]) => void,
+): () => void {
+  dashboardCacheListeners.add(listener);
+  return () => {
+    dashboardCacheListeners.delete(listener);
+  };
+}
+
+export async function listDashboards(options?: { force?: boolean }): Promise<DashboardSummary[]> {
+  if (!options?.force && dashboardsInflight) {
+    return dashboardsInflight;
+  }
+  const request = apiFetch<DashboardSummary[]>("/api/v1/dashboards")
+    .then((data) => {
+      setDashboardsCache(data);
+      return data;
+    })
+    .finally(() => {
+      if (dashboardsInflight === request) {
+        dashboardsInflight = null;
+      }
+    });
+  dashboardsInflight = request;
+  return request;
 }
 
 export async function createDashboard(title = "Untitled Dashboard"): Promise<DashboardDetail> {
-  return apiFetch<DashboardDetail>("/api/v1/dashboards", {
+  const created = await apiFetch<DashboardDetail>("/api/v1/dashboards", {
     method: "POST",
     body: JSON.stringify({ title }),
   });
+  if (dashboardsCache !== null) {
+    const summary: DashboardSummary = {
+      dashboard_id: created.dashboard_id,
+      title: created.title,
+      is_current: created.is_current,
+      widget_count: created.widgets?.length ?? 0,
+      created_at: created.created_at,
+      updated_at: created.updated_at,
+    };
+    setDashboardsCache([
+      summary,
+      ...dashboardsCache.map((d) => ({ ...d, is_current: false })),
+    ]);
+  }
+  return created;
 }
 
 export async function getCurrentDashboard(): Promise<DashboardDetail> {
@@ -470,16 +569,25 @@ export async function updateDashboardTitle(
   dashboardId: string,
   title: string,
 ): Promise<DashboardSummary> {
-  return apiFetch<DashboardSummary>(`/api/v1/dashboards/${dashboardId}`, {
+  const updated = await apiFetch<DashboardSummary>(`/api/v1/dashboards/${dashboardId}`, {
     method: "PATCH",
     body: JSON.stringify({ title }),
   });
+  if (dashboardsCache !== null) {
+    setDashboardsCache(
+      dashboardsCache.map((d) => (d.dashboard_id === dashboardId ? updated : d)),
+    );
+  }
+  return updated;
 }
 
 export async function deleteDashboard(dashboardId: string): Promise<void> {
   await apiFetch<void>(`/api/v1/dashboards/${dashboardId}`, {
     method: "DELETE",
   });
+  if (dashboardsCache !== null) {
+    setDashboardsCache(dashboardsCache.filter((d) => d.dashboard_id !== dashboardId));
+  }
 }
 
 export async function addDashboardWidget(

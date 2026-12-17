@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, LayoutDashboard, Maximize2, Plus, Trash2, X } from "lucide-react";
+import { useIsomorphicLayoutEffect } from "@/components/useIsomorphicLayoutEffect";
 import {
   addDashboardWidget,
   createDashboard,
+  getCachedDashboards,
   listDashboards,
+  subscribeDashboardsCache,
   type ChartSpec,
   type DashboardSummary,
   type DatasetSpec,
@@ -18,32 +21,39 @@ export function ChartSkeleton({
   label = "Preparing chart...",
   animate = true,
   className,
+  plotClassName = "h-56",
 }: {
   label?: string;
   animate?: boolean;
   className?: string;
+  plotClassName?: string;
 }) {
   const barWidths = ["84%", "68%", "56%", "42%", "28%"];
   return (
     <div
       className={cn(
-        "rounded-xl border border-border bg-card p-5 shadow-xs",
+        "rounded-xl border border-border bg-card p-5",
         animate && "chart-card-in",
         className ?? "my-2",
       )}
       role="status"
       aria-label={label}
     >
-      <div className="mb-4 flex items-center justify-between gap-3">
-        <div className="h-4 w-44 animate-pulse rounded-md bg-secondary" />
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="h-5 w-44 animate-pulse rounded-md bg-secondary" />
       </div>
 
-      <div className="relative flex h-56 flex-col justify-between border-b border-l border-border/80 py-3 pr-4 pl-3">
+      <div
+        className={cn(
+          "relative flex flex-col justify-between border-b border-l border-border py-3 pr-4 pl-3",
+          plotClassName,
+        )}
+      >
         {barWidths.map((width, idx) => (
           <div key={idx} className="flex items-center gap-3">
-            <div className="h-2.5 w-14 shrink-0 animate-pulse rounded-sm bg-secondary/80" />
+            <div className="h-2.5 w-14 shrink-0 animate-pulse rounded-sm bg-secondary" />
             <div
-              className="chart-skeleton-bar h-5 rounded-r-md bg-primary/15"
+              className="chart-skeleton-bar h-5 rounded-r-md bg-foreground/12"
               style={{ width, animationDelay: `${idx * 120}ms` }}
             />
           </div>
@@ -63,12 +73,36 @@ function AddToDashboardPicker({
   secondaryDataset?: DatasetSpec;
 }) {
   const [open, setOpen] = useState(false);
-  const [dashboards, setDashboards] = useState<DashboardSummary[]>([]);
+  const [dashboards, setDashboards] = useState<DashboardSummary[]>(() => getCachedDashboards() ?? []);
   const [loadingList, setLoadingList] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [savedTitle, setSavedTitle] = useState<string | null>(null);
+  const [savedDashboard, setSavedDashboard] = useState<{ id: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [collapsedWidth, setCollapsedWidth] = useState<number | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const sizerRef = useRef<HTMLSpanElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelId = useId();
+
+  useEffect(() => {
+    const unsubscribe = subscribeDashboardsCache(setDashboards);
+    if (getCachedDashboards() === null) {
+      // Warm the shared dashboard cache on mount so opening the picker never flashes a loading state.
+      listDashboards().catch(() => {});
+    }
+    return unsubscribe;
+  }, []);
+
+  useIsomorphicLayoutEffect(() => {
+    const el = sizerRef.current;
+    if (!el) return;
+    const measure = () => setCollapsedWidth(Math.ceil(el.getBoundingClientRect().width));
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [savedDashboard]);
 
   useEffect(() => {
     if (!open) return;
@@ -78,7 +112,10 @@ function AddToDashboardPicker({
       }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
@@ -93,11 +130,19 @@ function AddToDashboardPicker({
     setOpen(next);
     if (next) {
       setError(null);
-      setLoadingList(true);
-      listDashboards()
-        .then(setDashboards)
-        .catch((err) => setError(err instanceof Error ? err.message : "Failed to load dashboards"))
-        .finally(() => setLoadingList(false));
+      const cached = getCachedDashboards();
+      if (cached !== null) {
+        setDashboards(cached);
+        setLoadingList(false);
+        // Revalidate silently in the background without swapping the list to "Loading..." mid-animation.
+        listDashboards({ force: true }).catch(() => {});
+      } else {
+        setLoadingList(true);
+        listDashboards()
+          .then(setDashboards)
+          .catch((err) => setError(err instanceof Error ? err.message : "Failed to load dashboards"))
+          .finally(() => setLoadingList(false));
+      }
     }
   };
 
@@ -110,7 +155,7 @@ function AddToDashboardPicker({
         dataset,
         secondary_dataset: secondaryDataset ?? null,
       });
-      setSavedTitle(title);
+      setSavedDashboard({ id: dashboardId, title });
       setOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to add widget");
@@ -129,7 +174,7 @@ function AddToDashboardPicker({
         dataset,
         secondary_dataset: secondaryDataset ?? null,
       });
-      setSavedTitle(created.title);
+      setSavedDashboard({ id: created.dashboard_id, title: created.title });
       setOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create dashboard");
@@ -138,72 +183,147 @@ function AddToDashboardPicker({
     }
   };
 
-  return (
-    <div ref={containerRef} className="relative">
-      <button
-        type="button"
-        onClick={handleToggle}
-        title={savedTitle ? `Added to ${savedTitle}` : "Add to Dashboard"}
-        aria-expanded={open}
-        className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-xs font-medium text-muted-foreground hover:border-primary/50 hover:text-primary motion-safe:transition-all motion-safe:duration-150"
-      >
-        {savedTitle ? (
-          <>
-            <Check className="size-3.5 text-primary" />
-            <span className="hidden text-primary sm:inline">Added</span>
-          </>
-        ) : (
-          <>
-            <LayoutDashboard className="size-3.5" />
-            <span className="hidden sm:inline">Add to Dashboard</span>
-          </>
-        )}
-      </button>
+  const triggerLabel = savedDashboard ? "Added" : "Add to Dashboard";
 
-      {open && (
+  return (
+    <div ref={containerRef} className="relative h-7 shrink-0">
+      {/* Reserve exact collapsed pill dimensions so expanding never shifts the card header. */}
+      <span
+        ref={sizerRef}
+        aria-hidden="true"
+        className={cn(
+          "invisible inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-xs whitespace-nowrap",
+          savedDashboard ? "font-bold" : "font-medium",
+        )}
+      >
+        <LayoutDashboard className="size-3.5 shrink-0" />
+        <span className="hidden sm:inline">{triggerLabel}</span>
+      </span>
+
+      <div
+        style={{
+          width: open ? "15rem" : collapsedWidth ? `${collapsedWidth}px` : undefined,
+        }}
+        className={cn(
+          "absolute top-0 right-0 z-30 flex flex-col items-end overflow-hidden border motion-safe:transition-[width,border-radius,border-color,background-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+          open
+            ? "rounded-xl border-foreground bg-card text-foreground ring-1 ring-foreground shadow-[0_10px_24px_-6px_rgba(10,10,10,0.14)]"
+            : savedDashboard
+              ? "rounded-lg border-foreground bg-foreground text-background ring-1 ring-foreground"
+              : "rounded-lg border-border bg-card text-muted-foreground hover:border-foreground hover:text-foreground hover:ring-1 hover:ring-foreground",
+        )}
+      >
         <div
-          role="menu"
-          className="chart-modal-in absolute right-0 z-30 mt-1.5 w-60 rounded-xl border border-border bg-card p-1.5 shadow-lg"
+          className={cn(
+            "flex w-full items-center justify-between gap-2 motion-safe:transition-[height,padding] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+            open ? "h-9 pr-2 pl-3" : "h-[26px] px-2.5",
+          )}
         >
-          <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
-            Choose dashboard
-          </div>
-          {error && (
-            <p className="px-2 py-1 text-xs text-destructive">{error}</p>
-          )}
-          {loadingList ? (
-            <div className="px-2 py-2 text-xs text-muted-foreground">Loading...</div>
-          ) : (
-            <div className="max-h-48 space-y-0.5 overflow-y-auto">
-              {dashboards.map((d) => (
-                <button
-                  key={d.dashboard_id}
-                  type="button"
-                  disabled={savingId !== null}
-                  onClick={() => handlePinTo(d.dashboard_id, d.title)}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-foreground hover:bg-accent hover:text-primary disabled:opacity-50"
-                >
-                  <span className="truncate font-medium">{d.title}</span>
-                  {savingId === d.dashboard_id && (
-                    <span className="shrink-0 text-[11px] text-muted-foreground">...</span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="mt-1 border-t border-border/70 pt-1">
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={handleToggle}
+            title={savedDashboard ? `Added to ${savedDashboard.title}` : "Add to Dashboard"}
+            aria-expanded={open}
+            aria-controls={panelId}
+            className={cn(
+              "flex h-full min-w-0 flex-1 items-center gap-1.5 text-xs whitespace-nowrap outline-none",
+              open
+                ? "font-medium text-foreground"
+                : savedDashboard
+                  ? "font-bold text-background"
+                  : "font-medium",
+            )}
+          >
+            {savedDashboard && !open ? (
+              <>
+                <Check className="size-3.5 shrink-0 text-background" />
+                <span className="hidden truncate sm:inline">Added</span>
+              </>
+            ) : (
+              <>
+                <LayoutDashboard className="size-3.5 shrink-0" />
+                <span className={cn("truncate", !open && "hidden sm:inline")}>
+                  Add to Dashboard
+                </span>
+              </>
+            )}
+          </button>
+
+          {open && (
             <button
               type="button"
-              disabled={savingId !== null}
-              onClick={handleCreateAndPin}
-              className="flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-left text-xs font-medium text-primary hover:bg-accent disabled:opacity-50"
+              onClick={() => {
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+              aria-label="Close dashboard picker"
+              className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground"
             >
-              <Plus className="size-3.5" />
-              <span>{savingId === "__new__" ? "Creating..." : "New Dashboard"}</span>
+              <X className="size-3.5" />
             </button>
+          )}
+        </div>
+
+        {/* Keep the panel at full expanded width so items never reflow or re-truncate while width animates. */}
+        <div
+          id={panelId}
+          aria-hidden={!open}
+          className={cn(
+            "grid w-60 motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+            open ? "grid-rows-[1fr] opacity-100" : "pointer-events-none grid-rows-[0fr] opacity-0",
+          )}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <div className="border-t border-border">
+              {error && (
+                <p className="px-3 pt-2 text-xs text-destructive">{error}</p>
+              )}
+              {loadingList ? (
+                <div className="px-3 py-2.5 text-xs text-muted-foreground">Loading...</div>
+              ) : dashboards.length > 0 ? (
+                <div className="max-h-48 space-y-0.5 overflow-y-auto p-1.5">
+                  {dashboards.map((d) => {
+                    const isPinned = savedDashboard?.id === d.dashboard_id;
+                    return (
+                      <button
+                        key={d.dashboard_id}
+                        type="button"
+                        tabIndex={open ? 0 : -1}
+                        disabled={savingId !== null}
+                        onClick={() => handlePinTo(d.dashboard_id, d.title)}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 text-left text-xs text-foreground hover:bg-secondary disabled:opacity-50",
+                          isPinned && "bg-secondary font-semibold",
+                        )}
+                      >
+                        <span className="truncate">{d.title}</span>
+                        {savingId === d.dashboard_id ? (
+                          <span className="shrink-0 text-[11px] text-muted-foreground">...</span>
+                        ) : isPinned ? (
+                          <Check className="size-3.5 shrink-0 text-foreground" />
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : null}
+              <div className="border-t border-border p-1.5">
+                <button
+                  type="button"
+                  tabIndex={open ? 0 : -1}
+                  disabled={savingId !== null}
+                  onClick={handleCreateAndPin}
+                  className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-50"
+                >
+                  <Plus className="size-3.5 shrink-0" />
+                  <span>{savingId === "__new__" ? "Creating..." : "New Dashboard"}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
-      )}
+      </div>
     </div>
   );
 }
@@ -213,6 +333,7 @@ export function ChartCard({
   dataset,
   secondaryDataset,
   isDashboard = false,
+  headerAction,
   onRename,
   onDelete,
   children,
@@ -221,6 +342,7 @@ export function ChartCard({
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
   isDashboard?: boolean;
+  headerAction?: ReactNode;
   onRename?: (title: string) => void;
   onDelete?: () => void;
   children: (expanded: boolean) => ReactNode;
@@ -272,24 +394,16 @@ export function ChartCard({
     <div
       className={
         chart.type === "kpi_card"
-          ? "mb-0.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1"
-          : "mb-2.5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2"
+          ? "mb-1 flex items-center justify-between gap-2"
+          : "mb-3 flex items-center justify-between gap-2"
       }
     >
-      <div
-        aria-hidden="true"
-        className={
-          isDashboard && !editingTitle
-            ? "dashboard-drag-handle h-full cursor-grab select-none active:cursor-grabbing"
-            : undefined
-        }
-      />
       {isDashboard && onRename ? (
         <div
           className={
             editingTitle
-              ? "min-w-0 max-w-full text-center"
-              : "dashboard-drag-handle min-w-0 max-w-full cursor-grab select-none text-center active:cursor-grabbing"
+              ? "min-w-0 flex-1"
+              : "dashboard-drag-handle min-w-0 flex-1 cursor-grab select-none active:cursor-grabbing"
           }
         >
           {editingTitle ? (
@@ -315,7 +429,7 @@ export function ChartCard({
                 }}
                 autoFocus
                 aria-label="Widget title"
-                className="col-start-1 row-start-1 w-full min-w-[8ch] select-text border-0 bg-transparent p-0 text-center text-[15px] font-semibold leading-snug text-foreground outline-none focus:outline-none focus-visible:outline-none"
+                className="col-start-1 row-start-1 w-full min-w-[8ch] select-text border-0 bg-transparent p-0 text-[15px] font-semibold leading-snug text-foreground outline-none focus:outline-none focus-visible:outline-none"
               />
             </div>
           ) : (
@@ -325,20 +439,21 @@ export function ChartCard({
                 setEditingTitle(true);
               }}
               title="Click to rename"
-              className="inline-block max-w-full cursor-text truncate text-center text-[15px] font-semibold leading-snug text-foreground"
+              className="inline-block max-w-full cursor-text truncate text-[15px] font-semibold leading-snug text-foreground"
             >
               {chart.title}
             </h3>
           )}
         </div>
       ) : (
-        <div className="min-w-0 max-w-full text-center">
+        <div className="min-w-0 flex-1">
           <h3 className="truncate text-[15px] font-semibold leading-snug text-foreground">
             {chart.title}
           </h3>
         </div>
       )}
-      <div className="flex shrink-0 items-center justify-self-end gap-1.5">
+      <div className="flex shrink-0 items-center gap-1.5">
+        {headerAction}
         {!isDashboard && (
           <AddToDashboardPicker
             chart={chart}
@@ -351,7 +466,7 @@ export function ChartCard({
             type="button"
             onClick={openModal}
             aria-label="Expand visualization"
-            className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground opacity-0 group-hover/chart-card:opacity-100 focus-visible:opacity-100 hover:border-primary/50 hover:text-primary motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
+            className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground opacity-0 group-hover/chart-card:opacity-100 focus-visible:opacity-100 hover:border-foreground hover:text-foreground hover:ring-1 hover:ring-foreground motion-safe:transition-all motion-safe:duration-150"
           >
             <Maximize2 className="h-3.5 w-3.5" />
           </button>
@@ -366,7 +481,7 @@ export function ChartCard({
             onMouseDown={(e) => e.stopPropagation()}
             aria-label="Delete widget"
             title="Delete widget"
-            className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground opacity-0 group-hover/chart-card:opacity-100 focus-visible:opacity-100 hover:border-destructive/40 hover:text-destructive motion-safe:transition-all motion-safe:duration-150 motion-safe:hover:scale-105 motion-safe:active:scale-95"
+            className="rounded-lg border border-border bg-card p-1.5 text-muted-foreground opacity-0 group-hover/chart-card:opacity-100 focus-visible:opacity-100 hover:border-destructive/40 hover:text-destructive motion-safe:transition-all motion-safe:duration-150"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
@@ -388,12 +503,12 @@ export function ChartCard({
         className={
           isDashboard
             ? cn(
-                "group/chart-card flex h-full flex-col rounded-xl border border-border bg-card shadow-xs",
-                chart.type === "kpi_card" ? "px-3 py-2.5" : "p-3.5",
+                "group/chart-card flex h-full flex-col rounded-xl border border-border bg-card",
+                chart.type === "kpi_card" ? "px-3.5 py-3" : "p-4",
               )
             : cn(
-                "group/chart-card chart-card-in my-2 rounded-xl border border-border bg-card shadow-xs",
-                chart.type === "kpi_card" ? "px-3.5 py-2.5" : "p-4",
+                "group/chart-card chart-card-in my-2 rounded-xl border border-border bg-card",
+                chart.type === "kpi_card" ? "px-4 py-3" : "p-5",
               )
         }
       >
@@ -439,7 +554,7 @@ export function ChartCard({
                   type="button"
                   onClick={closeModal}
                   aria-label="Close expanded visualization"
-                  className="rounded-lg border border-border bg-secondary/50 p-1.5 text-muted-foreground hover:border-primary/50 hover:text-primary transition-colors"
+                  className="rounded-lg border border-border bg-secondary p-1.5 text-foreground hover:border-foreground hover:ring-1 hover:ring-foreground transition-all"
                 >
                   <X className="h-4 w-4" />
                 </button>

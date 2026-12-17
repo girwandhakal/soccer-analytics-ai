@@ -405,17 +405,17 @@ export function AnalystChat() {
         className={cn(
           "flex shrink-0 flex-col border-r motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
           sidebarOpen
-            ? "absolute inset-y-0 left-0 z-20 w-64 border-border bg-card pt-14 sm:static sm:bg-card/80 sm:pt-0"
+            ? "absolute inset-y-0 left-0 z-20 w-64 border-border bg-card pt-14 sm:static sm:bg-card/85 sm:pt-0"
             : "w-12 border-transparent bg-transparent",
         )}
       >
         <div className="flex h-14 items-center justify-between gap-2 px-3">
           <div className="flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm">
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-2xs">
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <CircleDot aria-hidden="true" className="size-4" />
             </span>
             <span className={cn("whitespace-nowrap", !sidebarOpen && "sr-only")}>
-              World Cup <span className="font-medium text-muted-foreground">2022</span>
+              World Cup <span className="font-normal text-muted-foreground">2022</span>
             </span>
           </div>
           {sidebarOpen && (
@@ -440,7 +440,7 @@ export function AnalystChat() {
               disabled={busy}
               onClick={handleNewChat}
               aria-label="New Chat"
-              className="group/new flex w-full items-center gap-2 rounded-lg border border-dashed border-border/80 px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:border-primary/40 hover:bg-accent/50 hover:text-primary disabled:opacity-50 motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.98]"
+              className="group/new flex w-full items-center gap-2 rounded-lg border border-dashed border-input px-3 py-2 text-left text-xs font-medium text-foreground hover:border-foreground hover:bg-card disabled:opacity-50 motion-safe:transition-all motion-safe:duration-150 motion-safe:active:scale-[0.98]"
             >
               <Plus className="size-3.5 shrink-0 motion-safe:transition-transform motion-safe:duration-200 group-hover/new:motion-safe:rotate-90" />
               <span>New Chat</span>
@@ -450,7 +450,7 @@ export function AnalystChat() {
               <div className="space-y-1.5 pt-1" aria-hidden="true">
                 {["w-4/5", "w-3/5", "w-11/12", "w-2/3"].map((w, idx) => (
                   <div key={idx} className="flex h-8 items-center rounded-lg px-3">
-                    <div className={cn("h-3 animate-pulse rounded bg-secondary/80", w)} />
+                    <div className={cn("h-3 animate-pulse rounded bg-secondary", w)} />
                   </div>
                 ))}
               </div>
@@ -462,11 +462,11 @@ export function AnalystChat() {
                   <div
                     key={c.conversation_id}
                     className={cn(
-                      "dashboard-item-in group flex items-center gap-1 rounded-lg pr-1 motion-safe:transition-[opacity,transform] motion-safe:duration-150",
+                      "dashboard-item-in group flex items-center gap-1 rounded-lg border pr-1 motion-safe:transition-[opacity,transform,border-color,background-color] motion-safe:duration-150",
                       isDeleting && "pointer-events-none scale-95 opacity-0",
                       selected
-                        ? "bg-accent text-primary"
-                        : "text-foreground hover:bg-secondary/80",
+                        ? "border-2 border-foreground bg-card text-foreground"
+                        : "border-transparent text-muted-foreground hover:bg-secondary hover:text-foreground",
                     )}
                   >
                     <button
@@ -476,7 +476,7 @@ export function AnalystChat() {
                       onClick={() => void selectConversation(c.conversation_id)}
                       className={cn(
                         "min-w-0 flex-1 truncate px-3 py-2 text-left text-xs motion-safe:transition-transform motion-safe:duration-100 motion-safe:active:scale-[0.98]",
-                        selected && "font-semibold",
+                        selected && "font-bold",
                       )}
                     >
                       {c.title}

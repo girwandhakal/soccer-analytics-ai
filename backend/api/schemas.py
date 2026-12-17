@@ -18,6 +18,7 @@ ChartType = Literal[
     "pizza_chart",
     "heatmap_matrix",
     "shot_map",
+    "dual_shot_map",
     "pass_network",
     "pitch_heatmap",
     "pass_sonar",
@@ -86,6 +87,64 @@ class ChartSpec(BaseModel):
     reference_lines: list[ReferenceLine] = Field(default_factory=list)
     pitch_mode: Literal["full", "attacking_half"] | None = None
     layout: Literal["full", "half"] = "full"
+    benchmark_values: list[float] = Field(default_factory=list)
+    cohort_label: str | None = None
+    cohort_size: int | None = None
+    comparison_labels: list[str] = Field(default_factory=list)
+
+
+class ComparisonRequest(BaseModel):
+    mode: Literal["player", "team"]
+    entity_a_id: int = Field(gt=0)
+    entity_b_id: int = Field(gt=0)
+    stage_scope: Literal["all", "group", "knockout"] = "all"
+    role_bucket: str | None = None
+    min_minutes: int = Field(default=180, ge=0, le=10000)
+
+
+class ComparisonDeltaMetric(BaseModel):
+    key: str
+    label: str
+    unit: str
+    value_a: float | None
+    value_b: float | None
+    delta: float | None
+    pct_diff: float | None
+    cohort_avg: float | None
+
+
+class CohortBenchmark(BaseModel):
+    cohort_label: str
+    cohort_size: int
+    means: dict[str, float | None]
+    medians: dict[str, float | None]
+
+
+class ComparisonEntity(BaseModel):
+    entity_id: int
+    entity_name: str
+    team_name: str
+    role_bucket: str | None
+    matches_played: int
+    minutes_played: float
+    eligible: bool
+    totals: dict[str, float]
+    per90: dict[str, float | None]
+    percentiles: dict[str, float | None]
+
+
+class ComparisonResponse(BaseModel):
+    entity_a: ComparisonEntity
+    entity_b: ComparisonEntity
+    cohort_label: str
+    cohort_size: int
+    benchmark: CohortBenchmark
+    deltas: list[ComparisonDeltaMetric]
+    shots_a: DatasetSpec
+    shots_b: DatasetSpec
+    cohort_scatter: DatasetSpec
+    datasets: list[DatasetSpec]
+    charts: list[ChartSpec]
 
 
 class VisualPlan(BaseModel):

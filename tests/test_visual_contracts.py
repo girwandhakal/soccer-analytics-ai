@@ -14,6 +14,17 @@ from backend.api.visuals import (
 
 
 class TestVisualContracts(unittest.TestCase):
+    def test_dual_shot_map_requires_both_datasets_and_labels(self) -> None:
+        columns = [DatasetColumn(key=k, label=k, type="number") for k in ("x", "y")]
+        first = DatasetSpec(id="a", title="A", columns=columns, rows=[])
+        second = DatasetSpec(id="b", title="B", columns=columns, rows=[])
+        chart = ChartSpec(id="dual", type="dual_shot_map", title="Shots", data_source="a",
+                          secondary_data_source="b", x_key="x", y_key="y",
+                          comparison_labels=["A", "B"])
+        self.assertEqual(validate_charts_against_datasets([chart], [first, second]), [chart])
+        with self.assertRaises(ChartValidationError):
+            validate_charts_against_datasets([chart], [first])
+
     def test_rejects_unknown_chart_type_via_pydantic(self) -> None:
         with self.assertRaises(ValidationError):
             ChartSpec(
