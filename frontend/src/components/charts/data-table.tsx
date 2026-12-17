@@ -2,7 +2,7 @@
 
 import type { DatasetSpec } from "@/lib/api";
 
-function formatCell(value: unknown, type: string): string {
+export function formatCell(value: unknown, type: string): string {
   if (value === null || value === undefined) return "—";
   if (typeof value === "number") {
     if (type === "integer" || Number.isInteger(value)) return String(value);
