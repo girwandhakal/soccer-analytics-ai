@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
+import { DeltaKpiGrid } from "./delta-kpi-grid";
 import {
   fetchComparisonEntities, runComparison, type ComparisonEntities, type ComparisonMode,
   type ComparisonResponse, type StageScope,
@@ -58,30 +59,6 @@ function EntityPicker({ label, options, id, onChange, color }: {
 
 function preset(options: Option[], names: string[]): [number | null, number | null] {
   return names.map((name) => options.find((o) => normalize(o.name).includes(normalize(name)))?.id ?? null) as [number | null, number | null];
-}
-
-export function DeltaKpiGrid({ result }: { result: ComparisonResponse }) {
-  return (
-    <section aria-label="Metric differences" className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-7">
-      {result.deltas.map((metric) => {
-        const delta = metric.delta;
-        const advantage = delta === null || delta === 0 ? "#64748b" : delta > 0 ? "#0f766e" : "#e11d48";
-        return (
-          <div key={metric.key} className="rounded-lg border border-border bg-card p-3">
-            <div className="min-h-8 text-xs font-semibold text-muted-foreground">{metric.label}</div>
-            <div className="mt-1 text-xl font-bold tabular-nums" style={{ color: advantage }}>
-              {delta === null ? "—" : (delta > 0 ? "+" : "") + delta.toFixed(2)}
-            </div>
-            <div className="text-[11px] text-muted-foreground">{metric.unit} difference</div>
-            <div className="mt-2 flex justify-between gap-1 border-t border-border pt-1.5 text-xs tabular-nums">
-              <span className="text-[#0f766e]">{metric.value_a?.toFixed(2) ?? "—"}</span>
-              <span className="text-[#e11d48]">{metric.value_b?.toFixed(2) ?? "—"}</span>
-            </div>
-          </div>
-        );
-      })}
-    </section>
-  );
 }
 
 export function CompareView() {
@@ -186,16 +163,25 @@ export function CompareView() {
           {!loading && !result && !error && <p className="text-sm text-muted-foreground">Choose two different entities to compare.</p>}
           {!loading && result && <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-bold">Metric differences</h2>
+              <div>
+                <h2 className="text-lg font-bold">Metric differences</h2>
+                <p className="text-xs text-muted-foreground">Per 90 minutes, A minus B</p>
+              </div>
               <span className="rounded-full bg-secondary px-3 py-1 text-xs text-muted-foreground">
                 Cohort: {result.cohort_label} · n = {result.cohort_size}
               </span>
             </div>
-            <div className="flex flex-wrap gap-4 text-xs font-semibold">
-              <span className="text-[#0f766e]">● {result.entity_a.entity_name}</span>
-              <span className="text-[#e11d48]">● {result.entity_b.entity_name}</span>
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-medium">
+              <span className="inline-flex items-center gap-2 text-teal-700 dark:text-teal-300">
+                <span className="flex size-5 items-center justify-center rounded-full bg-teal-600/10 text-xs font-semibold">A</span>
+                {result.entity_a.entity_name}
+              </span>
+              <span className="inline-flex items-center gap-2 text-rose-700 dark:text-rose-300">
+                <span className="flex size-5 items-center justify-center rounded-full bg-rose-500/10 text-xs font-semibold">B</span>
+                {result.entity_b.entity_name}
+              </span>
             </div>
-            <DeltaKpiGrid result={result} />
+            <DeltaKpiGrid metrics={result.deltas} />
             <Pills label="Profile chart" value={profile} onChange={setProfile}
               options={[{ value: "radar", label: "Radar" }, { value: "pizza", label: "Pizza" }]} />
             <div className="grid gap-x-4 md:grid-cols-2">
