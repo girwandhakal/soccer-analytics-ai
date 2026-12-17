@@ -313,7 +313,7 @@ function ChatThreadPane({
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <VisualResponseToolUI />
-      <div className="min-w-0 flex-1 overflow-hidden pt-14">
+      <div className="min-w-0 flex-1 overflow-hidden">
         <Thread recommendation={recommendation?.feedKey === feedKey ? recommendation.prompt : null} />
       </div>
     </AssistantRuntimeProvider>
@@ -403,13 +403,13 @@ export function AnalystChat() {
       <aside
         aria-label="Conversations"
         className={cn(
-          "flex shrink-0 flex-col border-r motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "flex shrink-0 flex-col motion-safe:transition-[width,background-color,border-color] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
           sidebarOpen
-            ? "absolute inset-y-0 left-0 z-20 w-64 border-border bg-card pt-14 sm:static sm:bg-card/85 sm:pt-0"
-            : "w-12 border-transparent bg-transparent",
+            ? "absolute inset-y-0 left-0 z-20 w-64 border-r border-border bg-card pt-14 sm:static sm:bg-card/85 sm:pt-0"
+            : "pointer-events-none absolute top-0 left-0 z-20 w-12 bg-transparent",
         )}
       >
-        <div className="flex h-14 items-center justify-between gap-2 px-3">
+        <div className="pointer-events-auto flex h-14 items-center justify-between gap-2 px-3">
           <div className="flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <CircleDot aria-hidden="true" className="size-4" />
@@ -492,7 +492,7 @@ export function AnalystChat() {
             )}
           </nav>
         ) : (
-          <div className="flex w-12 flex-col items-center gap-1.5">
+          <div className="pointer-events-auto flex w-12 flex-col items-center gap-1.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}

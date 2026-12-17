@@ -502,11 +502,11 @@ export function ChartCard({
         className={
           isDashboard
             ? cn(
-                "group/chart-card flex h-full flex-col rounded-xl border border-border bg-card",
+                "group/chart-card flex h-full flex-col rounded-xl border border-border bg-card shadow-[0_2px_8px_rgba(10,10,10,0.05),0_1px_2px_rgba(10,10,10,0.04)]",
                 chart.type === "kpi_card" ? "px-3.5 py-3" : "p-4",
               )
             : cn(
-                "group/chart-card chart-card-in my-2 rounded-xl border border-border bg-card",
+                "group/chart-card chart-card-in my-2 rounded-xl border border-border bg-card shadow-[0_2px_8px_rgba(10,10,10,0.05),0_1px_2px_rgba(10,10,10,0.04)]",
                 chart.type === "kpi_card" ? "px-4 py-3" : "p-5",
               )
         }
