@@ -251,9 +251,13 @@ def _plan_and_resolve(
         "Use intent='spatial_analysis' and populate spatial_tools when the user explicitly asks for a "
         "shot map, passing network, xG race/timeline for a match, or pitch/territory heatmap.\n"
         "Use intent='tactical_search' to find or replay matching possessions, such as fast counter-attacks "
-        "ending in a shot, or plays similar to a specific goal. For a goal reference, extract its scoring "
+        "ending in a shot, or plays similar to a specific goal. Set play_pattern_filter='From Counter' for "
+        "counter-attacks. Set tactical_top_k=1 for singular/superlative requests (e.g. 'the quickest', "
+        "'the highest xG', 'the best') or the requested count when given; otherwise leave tactical_top_k null. "
+        "Set tactical_sort_by when ordering by speed ('duration_asc'/'duration_desc'), xG ('xg_desc'), or "
+        "passes ('passes_desc'/'passes_asc'). For a goal reference, extract its scoring "
         "team, ordinal goal (e.g. '2nd goal') and match_stage_hint separately. Leave tactical_query empty for "
-        "pure search by example or a filter-only follow-up. Use tactical_search again when the user refines "
+        "pure search by example, metric-sorted filter queries, or a filter-only follow-up. Use tactical_search again when the user refines "
         "prior tactical results, and preserve prior entities for these follow-ups.\n"
         "Use intent='comparison' for a head-to-head comparison of two named players or two named teams, "
         "including their shot maps. Use 'quantitative_sql' for other data questions and rankings.\n"
@@ -738,13 +742,17 @@ def _run_tactical_search(state: AnalystState, dsn: str | None) -> dict[str, Any]
             ended_in_goal=True if outcome == "goal" else None,
         )
         query = context.get("query")
+        top_k = int(context.get("top_k") or 5)
+        sort_by = context.get("sort_by") or "relevance"
         with _tactical_span() as span:
-            result = search_tactical_sequences(query[:2048] if query else None, filters, reference_uid, dsn=dsn)
+            result = search_tactical_sequences(
+                query[:2048] if query else None, filters, reference_uid, top_k=top_k, sort_by=sort_by, dsn=dsn,
+            )
             if span is not None:
                 span.update(metadata={
                     "search_mode": result.search_mode, "cache_hit": result.cache_hit,
                     "model_version": result.model_version, "effective_filters": filters.model_dump(exclude_none=True),
-                    "top_k": 5, "result_count": len(result.datasets[0].rows),
+                    "top_k": top_k, "sort_by": sort_by, "result_count": len(result.datasets[0].rows),
                 })
     except SequenceNotFound as exc:
         _emit({"type": "stage_done", "stage": stage, "label": label, "detail": str(exc)})
@@ -769,25 +777,78 @@ def _run_tactical_search(state: AnalystState, dsn: str | None) -> dict[str, Any]
     }
 
 
-def _tactical_answer(datasets: list[DatasetSpec], scope_note: str) -> str:
+_SORT_LEAD_INS = {
+    "duration_asc": "quickest",
+    "duration_desc": "longest",
+    "xg_desc": "highest-xG",
+    "passes_desc": "longest passing",
+    "passes_asc": "shortest passing",
+}
+_PATTERN_NOUNS = {
+    "From Counter": "counter-attack",
+    "From Corner": "corner sequence",
+    "From Free Kick": "free-kick sequence",
+    "From Throw In": "throw-in sequence",
+    "From Goal Kick": "goal-kick sequence",
+    "From Kick Off": "kick-off sequence",
+}
+
+
+def _format_shot_summary(shots: list[dict[str, Any]]) -> str:
+    if not shots:
+        return ""
+    marks = ", ".join(
+        f"{shot['minute']}:{shot['second']:02d} ({shot['xg']:.2f} xG"
+        + (f", {shot['player_name']}" if shot.get("player_name") else "")
+        + ")"
+        for shot in shots
+    )
+    return f"ending with a shot at {marks}" if len(shots) == 1 else f"ending with shots at {marks}"
+
+
+def _tactical_answer(datasets: list[DatasetSpec], scope_note: str, sort_by: str = "relevance") -> str:
     summary, events = datasets
+    if not summary.rows:
+        return "No possessions matched the search and filters."
+
+    shots_by_uid: dict[str, list[dict[str, Any]]] = {}
+    for event in events.rows:
+        if event["type_name"] == "Shot" and event["xg"] is not None and event["is_possession_team"]:
+            shots_by_uid.setdefault(event["possession_uid"], []).append(event)
+
+    # Single-result answers (e.g. superlative queries) read as direct prose rather than a numbered list.
+    if len(summary.rows) == 1 and sort_by in _SORT_LEAD_INS:
+        row = summary.rows[0]
+        start = f"{row['minute']}:{row['second']:02d}"
+        noun = _PATTERN_NOUNS.get(row.get("play_pattern"), "sequence")
+        lead = f"The {_SORT_LEAD_INS[sort_by]} {noun} by **{row['team_name']}**"
+        timing = f"starting at **{start}**"
+        if row.get("duration_sec") is not None:
+            timing += f" and lasting **{row['duration_sec']:.1f}s**"
+        if row.get("pass_count") is not None:
+            passes = int(row["pass_count"])
+            timing += f" ({passes} {'pass' if passes == 1 else 'passes'})"
+        shot_part = _format_shot_summary(shots_by_uid.get(row["possession_uid"], []))
+        sentence = f"{lead} was in **{row['match_label']}** ({row['stage_name']}), {timing}"
+        sentence += f", {shot_part}." if shot_part else "."
+        return f"{sentence}\n\n{scope_note}" if "Semantic encoder unavailable" in scope_note else sentence
+
     lines = []
     for row in summary.rows:
         start = f"{row['minute']}:{row['second']:02d}"
-        shots = [
-            event for event in events.rows
-            if event["possession_uid"] == row["possession_uid"] and event["type_name"] == "Shot"
-            and event["xg"] is not None and event["is_possession_team"]
-        ]
-        detail = f"{row['team_name']} in {row['match_label']} ({row['stage_name']}), starting at **{start}**."
+        shots = shots_by_uid.get(row["possession_uid"], [])
+        detail = f"{row['team_name']} in {row['match_label']} ({row['stage_name']}), starting at **{start}**"
+        if row.get("duration_sec") is not None:
+            detail += f" ({row['duration_sec']:.1f}s)"
+        detail += "."
         if shots:
             marks = ", ".join(
                 f"{shot['minute']}:{shot['second']:02d} ({shot['xg']:.2f} xG)" for shot in shots
             )
             detail += f" Shot at {marks}." if len(shots) == 1 else f" Shots at {marks}."
         lines.append(f"{row['rank']}. {detail}")
-    matched = "\n".join(lines) if lines else "No possessions matched the search and filters."
-    return f"{matched}\n\n{scope_note}"
+    matched = "\n".join(lines)
+    return f"{matched}\n\n{scope_note}" if sort_by == "relevance" or "Semantic encoder unavailable" in scope_note else matched
 
 
 def _plan_visuals_with_retry(
@@ -897,7 +958,8 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
 
     scope_note = state.get("sequence_scope_note")
     if scope_note:
-        answer_text = _tactical_answer(datasets, scope_note)
+        sort_by = ((state.get("effective_filters") or {}).get("tactical_search") or {}).get("sort_by", "relevance")
+        answer_text = _tactical_answer(datasets, scope_note, sort_by=sort_by)
         _emit({"type": "text_delta", "delta": answer_text})
         _emit({"type": "stage_done", **writing})
         steps.append({"step": writing["stage"], "label": writing["label"], "detail": ""})

@@ -186,3 +186,65 @@ def test_chat_routes_and_preserves_reference_and_new_stage(search_stack, monkeyp
     assert params["reference_uid"] == "101_7" and params["query"] == "counter-attack"
     assert "p.stage_name <> 'Group Stage'" in ranked
     assert resolve_goal.call_count == 1
+
+
+def test_metric_sort_without_query_skips_encoder_and_orders_by_metric(search_stack):
+    db, gateway = search_stack
+    filters = SequenceFilters(team_id=771, play_pattern="From Counter", ended_in_shot=True)
+    result = search_sequences.search_tactical_sequences(
+        None, filters, top_k=1, sort_by="duration_asc",
+    )
+    assert result.search_mode == "hybrid_vector"
+    assert result.scope_note == "Ordered by shortest duration."
+    gateway.embed.assert_not_called()
+    assert not any("hnsw.iterative_scan" in sql for sql, _ in db.queries)
+    sql, params = db.ranking()
+    assert "ORDER BY p.duration_sec ASC" in sql
+    assert "p.play_pattern = %(play_pattern)s" in sql
+    assert "p.ended_in_shot = %(ended_in_shot)s" in sql
+    assert params["top_k"] == 1
+
+
+def test_metric_sort_reorders_similar_candidates_before_final_limit(search_stack):
+    db, gateway = search_stack
+    result = search_sequences.search_tactical_sequences(
+        reference_possession_uid="101_7", top_k=3, sort_by="xg_desc",
+    )
+    assert result.search_mode == "spatial_similarity"
+    assert result.scope_note == "Ordered by highest xG."
+    gateway.embed.assert_not_called()
+    sql, params = db.ranking()
+    assert "p.spatial_vector <=>" in sql
+    assert "ORDER BY p.max_xg DESC, ranked.similarity_score DESC" in sql
+    assert "LIMIT %(candidate_limit)s" in sql
+    assert sql.strip().endswith("LIMIT %(top_k)s")
+    assert params["top_k"] == 3
+
+
+def test_chat_superlative_requests_single_metric_sorted_sequence(search_stack, monkeypatch):
+    db, gateway = search_stack
+    plan = graph.TurnPlan(
+        intent="tactical_search", team_queries=["France"],
+        play_pattern_filter="From Counter", sequence_outcome_filter="shot",
+        tactical_top_k=1, tactical_sort_by="duration_asc",
+    )
+    model = Mock()
+    model.with_structured_output.return_value.invoke.return_value = plan
+    monkeypatch.setattr(graph, "resolve_entity", lambda *_, **__: Mock(
+        status="resolved", matches=[{"team_id": 771, "team_name": "France"}],
+    ))
+    monkeypatch.setattr(graph, "_load_session", lambda _state, _dsn: {})
+    monkeypatch.setattr(graph, "_save_turn", lambda _state, _dsn: {})
+    app = graph.build_analyst_graph(model)
+    result = app.invoke({"user_message": "show me the quickest counter attack from France leading to a shot"})
+    assert result["status"] == "answered"
+    assert "The quickest counter-attack by **Argentina**" in result["answer_markdown"]
+    assert "**7.0s**" in result["answer_markdown"]
+    assert "Ordered by shortest duration." not in result["answer_markdown"]
+    gateway.embed.assert_not_called()
+    ranked, params = db.ranking()
+    assert "ORDER BY p.duration_sec ASC" in ranked
+    assert params["top_k"] == 1
+    assert params["team_id"] == 771
+    assert params["play_pattern"] == "From Counter"
+    assert params["ended_in_shot"] is True

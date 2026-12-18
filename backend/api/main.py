@@ -268,7 +268,8 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
     def post_sequences_search(body: SequenceSearchRequest) -> SequenceSearchResponse:
         try:
             return search_tactical_sequences(
-                body.query, body.filters, body.reference_possession_uid, body.top_k, dsn=app.state.dsn,
+                body.query, body.filters, body.reference_possession_uid, body.top_k,
+                sort_by=body.sort_by, dsn=app.state.dsn,
             )
         except SequenceNotFound as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc

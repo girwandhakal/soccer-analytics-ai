@@ -4,7 +4,7 @@ from typing import Any, Literal, TypedDict
 
 from pydantic import BaseModel, Field
 
-from backend.api.schemas import SequenceOutcome
+from backend.api.schemas import SequenceOutcome, SequenceSortBy
 
 
 class TurnPlan(BaseModel):
@@ -25,6 +25,22 @@ class TurnPlan(BaseModel):
     sequence_outcome_filter: SequenceOutcome = "any"
     play_pattern_filter: str | None = Field(
         default=None, description="Exact StatsBomb play pattern when explicitly requested, e.g. 'From Counter'.",
+    )
+    tactical_top_k: int | None = Field(
+        default=None, ge=1, le=20,
+        description=(
+            "Number of sequences to return for tactical_search. Use 1 for singular or superlative requests "
+            "like 'the quickest', 'the fastest', 'the highest xG', 'the best', or a single play; "
+            "use the requested count when specified (e.g. 'top 3'); otherwise leave null for 5."
+        ),
+    )
+    tactical_sort_by: SequenceSortBy = Field(
+        default="relevance",
+        description=(
+            "Sort order for tactical_search: 'duration_asc' for quickest/fastest/shortest, "
+            "'duration_desc' for longest duration, 'xg_desc' for highest xG, "
+            "'passes_desc' for most passes, 'passes_asc' for fewest passes, or 'relevance'."
+        ),
     )
     spatial_tools: list[Literal["shot_map", "pass_network", "xg_race", "pitch_heatmap"]] = Field(
         default_factory=list,
@@ -64,12 +80,16 @@ def tactical_context(plan: TurnPlan, message: str, prior: dict[str, Any] | None)
             "reference_shot_hint": plan.reference_shot_hint,
             "reference_stage": plan.match_stage_hint if plan.reference_shot_hint else None,
         }
-    elif not context:
+    elif not context and plan.tactical_sort_by == "relevance":
         context["query"] = message[:2048]
     if plan.sequence_outcome_filter != "any" or "outcome" not in context:
         context["outcome"] = plan.sequence_outcome_filter
     if plan.play_pattern_filter:
         context["play_pattern"] = plan.play_pattern_filter
+    if plan.tactical_top_k is not None or "top_k" not in context:
+        context["top_k"] = plan.tactical_top_k if plan.tactical_top_k is not None else 5
+    if plan.tactical_sort_by != "relevance" or "sort_by" not in context:
+        context["sort_by"] = plan.tactical_sort_by
     if plan.match_stage_hint and not plan.reference_shot_hint:
         context["stage_name"] = plan.match_stage_hint
     elif plan.stage_filter != "keep":

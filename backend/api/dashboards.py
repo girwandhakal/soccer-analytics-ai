@@ -281,8 +281,9 @@ def add_widget(
         next_pos = int(pos_row["next_pos"]) if pos_row else 0
         next_y = int(pos_row["next_y"]) if pos_row else 0
         is_kpi = req.chart.type == "kpi_card"
-        default_w = 12 if req.col_span == 2 else (3 if is_kpi else 6)
-        default_h = 3 if is_kpi else 8
+        is_sequence = req.chart.type == "sequence_map"
+        default_w = 5 if is_sequence else (12 if req.col_span == 2 else (3 if is_kpi else 6))
+        default_h = 11 if is_sequence else (3 if is_kpi else 8)
 
         row = conn.execute(
             """

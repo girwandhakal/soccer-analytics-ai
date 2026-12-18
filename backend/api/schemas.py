@@ -32,6 +32,7 @@ TurnStatus = Literal["answered", "partial", "clarification", "unanswerable", "er
 
 SequenceSearchMode = Literal["hybrid_vector", "spatial_similarity", "fts_fallback"]
 SequenceOutcome = Literal["any", "shot", "goal"]
+SequenceSortBy = Literal["relevance", "duration_asc", "duration_desc", "xg_desc", "passes_desc", "passes_asc"]
 
 
 class DatasetColumn(BaseModel):
@@ -116,6 +117,7 @@ class SequenceSearchRequest(BaseModel):
     reference_possession_uid: str | None = Field(default=None, pattern=r"^[0-9]+_[0-9]+$")
     filters: SequenceFilters = Field(default_factory=SequenceFilters)
     top_k: int = Field(default=5, ge=1, le=20)
+    sort_by: SequenceSortBy = "relevance"
 
     @model_validator(mode="after")
     def _require_query_or_reference(self) -> "SequenceSearchRequest":
@@ -123,7 +125,7 @@ class SequenceSearchRequest(BaseModel):
             self.query = self.query.strip()
             if not self.query:
                 raise ValueError("Tactical query must not be blank.")
-        if self.query is None and self.reference_possession_uid is None:
+        if self.query is None and self.reference_possession_uid is None and self.sort_by == "relevance":
             raise ValueError("Provide a tactical query or a reference possession.")
         return self
 

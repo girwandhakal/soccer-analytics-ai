@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-18 01:54-06:00 — Tactical possession search and replay (Closes #38)
+
+- Added tactical search and **Find Similar Plays** to help analysts find World Cup possessions by playing pattern, match context, or similarity to a selected play. Results can be pinned to dashboards and exported to PDF.
+- Indexed StatsBomb possessions with pgvector and added a BentoML encoder, Valkey caching, and PostgreSQL keyword fallback. Explicit fastest, longest, highest-xG, and pass-count requests can use event statistics for ordering.
+- Added a pitch replay with a single play/pause control, event markers, a selected-event readout, and optional StatsBomb 360° freeze frames. Added retrieval benchmarks and service metrics to track search quality and latency.
+
 ## 2026-12-17 13:40-06:00 — Workspace visual polish, rasterized home hero, and seamless view transitions
 
 - Replaced the `.chat-pitch-strip` rectangle on the Chat home view with a full-bleed mezzotint-stippled soccer ball background ([home-soccer-ball.jpg](frontend/public/images/home-soccer-ball.jpg)) in [thread.aui.tsx](frontend/src/components/thread.aui.tsx) and removed the outer top padding in [analyst-chat.tsx](frontend/src/components/chat/analyst-chat.tsx) so the top navigation floats transparently over the canvas.

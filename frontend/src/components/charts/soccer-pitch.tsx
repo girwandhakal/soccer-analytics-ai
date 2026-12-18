@@ -14,6 +14,7 @@ const PITCH_WIDTH = 80;
  */
 export function SoccerPitch({
   mode = "full",
+  focusHalf = false,
   children,
   className = "",
   x,
@@ -22,6 +23,7 @@ export function SoccerPitch({
   height,
 }: {
   mode?: PitchMode;
+  focusHalf?: boolean;
   children?: ReactNode;
   className?: string;
   x?: number;
@@ -32,8 +34,11 @@ export function SoccerPitch({
   const isHalf = mode === "attacking_half";
   // Orient attacking_half vertically (goal at top) so the 80x60 half-pitch
   // has a landscape 4:3 aspect ratio that fills wide chart cards without side whitespace.
-  const viewBox = isHalf ? "-3 -3 86 65" : "-3 -3 126 86";
-  const lineColor = "rgba(15, 23, 42, 0.24)";
+  // focusHalf crops the horizontal pitch to the attacking half [52, 123] without rotating.
+  const viewBox = isHalf ? "-3 -3 86 65" : focusHalf ? "52 -3 71 89" : "-3 -3 126 89";
+  const lineColor = "rgba(15, 23, 42, 0.18)";
+  const arrowStart = focusHalf ? 82 : 52;
+  const arrowEnd = focusHalf ? 104 : 74;
 
   return (
     <svg
@@ -99,16 +104,26 @@ export function SoccerPitch({
 
       {/* Attacking direction cue for full pitch (half-pitch goal is at top) */}
       {!isHalf && (
-        <g opacity={0.45}>
+        <g opacity={0.58}>
+          <text
+            x={arrowStart - 2}
+            y={82.9}
+            textAnchor="end"
+            fontSize="2.3"
+            fontWeight="600"
+            fill="#475569"
+          >
+            Attacking
+          </text>
           <line
-            x1={46}
+            x1={arrowStart}
             y1={82.2}
-            x2={74}
+            x2={arrowEnd}
             y2={82.2}
-            stroke="#0f172a"
-            strokeWidth={0.35}
+            stroke="#475569"
+            strokeWidth={0.38}
           />
-          <polygon points="74,81.4 76,82.2 74,83" fill="#0f172a" />
+          <polygon points={`${arrowEnd},81.4 ${arrowEnd + 2},82.2 ${arrowEnd},83`} fill="#475569" />
         </g>
       )}
     </svg>
