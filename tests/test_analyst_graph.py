@@ -218,7 +218,7 @@ class TestAnalystGraph(unittest.TestCase):
         self.assertEqual(result["status"], "answered")
         self.assertEqual(
             [step["label"] for step in result["reasoning_steps"]],
-            ["Understanding question", "Generating query", "Checking results", "Writing answer"],
+            ["Understanding question", "Generating query", "Checking results", "Preparing visualization", "Writing answer"],
         )
         for node in ("load_session", "plan_and_resolve", "generate_sql", "execute_sql", "synthesize_answer", "save_turn", "total"):
             self.assertIn(f"[TRACE] {node}", trace_output)

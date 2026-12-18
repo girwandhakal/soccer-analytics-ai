@@ -1,0 +1,343 @@
+[
+  {
+    "id": "iconic_arg_final_2nd",
+    "category": "iconic_moment",
+    "query": "Argentina counter-attack goal by Angel Di Maria in the Final",
+    "filters": {"team_id": 779, "stage_name": "Final", "ended_in_goal": true},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3869685_52"]
+  },
+  {
+    "id": "iconic_fra_final_equalizer",
+    "category": "iconic_moment",
+    "query": "France equalizer goal by Kylian Mbappe from throw in during the Final",
+    "filters": {"team_id": 771, "stage_name": "Final", "ended_in_goal": true},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3869685_165"]
+  },
+  {
+    "id": "iconic_arg_final_3rd",
+    "category": "iconic_moment",
+    "query": "Argentina regular play goal by Lionel Messi in extra time of the Final",
+    "filters": {"team_id": 779, "stage_name": "Final", "ended_in_goal": true, "play_pattern": "Regular Play"},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3869685_228"]
+  },
+  {
+    "id": "iconic_mar_qf_goal",
+    "category": "iconic_moment",
+    "query": "Morocco goal by Youssef En-Nesyri from free kick in the Quarter-finals",
+    "filters": {"team_id": 788, "stage_name": "Quarter-finals", "ended_in_goal": true},
+    "expected_team_name": "Morocco",
+    "expected_possession_uids": ["3869486_76"]
+  },
+  {
+    "id": "iconic_arg_sf_alvarez_counter",
+    "category": "iconic_moment",
+    "query": "Argentina counter-attack goal by Julian Alvarez in the Semi-finals",
+    "filters": {"team_id": 779, "stage_name": "Semi-finals", "ended_in_goal": true},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3869519_61"]
+  },
+  {
+    "id": "iconic_fra_sf_theo",
+    "category": "iconic_moment",
+    "query": "France early goal by Theo Hernandez from throw in during the Semi-finals",
+    "filters": {"team_id": 771, "stage_name": "Semi-finals", "ended_in_goal": true},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3869552_6"]
+  },
+  {
+    "id": "iconic_fra_sf_kolo_muani",
+    "category": "iconic_moment",
+    "query": "France goal by Randal Kolo Muani from goal kick in the Semi-finals",
+    "filters": {"team_id": 771, "stage_name": "Semi-finals", "ended_in_goal": true},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3869552_126"]
+  },
+  {
+    "id": "iconic_bra_qf_neymar",
+    "category": "iconic_moment",
+    "query": "Brazil goal by Neymar in extra time of the Quarter-finals",
+    "filters": {"team_id": 781, "stage_name": "Quarter-finals", "ended_in_goal": true},
+    "expected_team_name": "Brazil",
+    "expected_possession_uids": ["3869420_229"]
+  },
+  {
+    "id": "iconic_cro_qf_petkovic",
+    "category": "iconic_moment",
+    "query": "Croatia equalizer goal by Bruno Petkovic in the Quarter-finals",
+    "filters": {"team_id": 785, "stage_name": "Quarter-finals", "ended_in_goal": true},
+    "expected_team_name": "Croatia",
+    "expected_possession_uids": ["3869420_246"]
+  },
+  {
+    "id": "iconic_arg_qf_molina",
+    "category": "iconic_moment",
+    "query": "Argentina goal by Nahuel Molina from throw in during the Quarter-finals",
+    "filters": {"team_id": 779, "stage_name": "Quarter-finals", "ended_in_goal": true},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3869321_54"]
+  },
+  {
+    "id": "iconic_ned_qf_weghorst_fk",
+    "category": "iconic_moment",
+    "query": "Netherlands goal by Wout Weghorst from free kick in the Quarter-finals",
+    "filters": {"team_id": 941, "stage_name": "Quarter-finals", "ended_in_goal": true},
+    "expected_team_name": "Netherlands",
+    "expected_possession_uids": ["3869321_133", "3869321_162"]
+  },
+  {
+    "id": "iconic_kor_counter_winner",
+    "category": "iconic_moment",
+    "query": "South Korea counter-attack goal by Hee-Chan Hwang in the Group Stage",
+    "filters": {"team_id": 791, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "South Korea",
+    "expected_possession_uids": ["3857262_148"]
+  },
+  {
+    "id": "pattern_cutback_fra_group",
+    "category": "tactical_pattern",
+    "query": "France cut-back and cross in regular play ending in a goal",
+    "filters": {"team_id": 771, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3857266_106", "3857279_101"]
+  },
+  {
+    "id": "pattern_cutback_arg_group",
+    "category": "tactical_pattern",
+    "query": "Argentina cut-back and cross from kick off ending in a goal",
+    "filters": {"team_id": 779, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3857264_81"]
+  },
+  {
+    "id": "pattern_cutback_mar_group",
+    "category": "tactical_pattern",
+    "query": "Morocco cut-back and cross from goal kick ending in a goal",
+    "filters": {"team_id": 788, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Morocco",
+    "expected_possession_uids": ["3857283_151"]
+  },
+  {
+    "id": "pattern_cutback_por_group",
+    "category": "tactical_pattern",
+    "query": "Portugal cut-back switch and cross from goal kick ending in a goal",
+    "filters": {"team_id": 780, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Portugal",
+    "expected_possession_uids": ["3857262_7"]
+  },
+  {
+    "id": "pattern_cutback_sui_group",
+    "category": "tactical_pattern",
+    "query": "Switzerland cut-back and switch from free kick ending in a goal",
+    "filters": {"team_id": 773, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Switzerland",
+    "expected_possession_uids": ["3857256_39"]
+  },
+  {
+    "id": "pattern_through_ball_counter_usa",
+    "category": "tactical_pattern",
+    "query": "United States counter-attack with a through ball ending in a goal",
+    "filters": {"team_id": 1839, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "United States",
+    "expected_possession_uids": ["3857282_60"]
+  },
+  {
+    "id": "pattern_through_ball_ksa",
+    "category": "tactical_pattern",
+    "query": "Saudi Arabia regular play with a through ball ending in a goal",
+    "filters": {"team_id": 799, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Saudi Arabia",
+    "expected_possession_uids": ["3857260_192"]
+  },
+  {
+    "id": "pattern_through_ball_cmr",
+    "category": "tactical_pattern",
+    "query": "Cameroon possession from goal kick with a through ball ending in a goal",
+    "filters": {"team_id": 2722, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Cameroon",
+    "expected_possession_uids": ["3857259_122"]
+  },
+  {
+    "id": "pattern_switch_cross_esp",
+    "category": "tactical_pattern",
+    "query": "Spain line-breaking switch and cross from goal kick ending in a goal",
+    "filters": {"team_id": 772, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Spain",
+    "expected_possession_uids": ["3857263_125"]
+  },
+  {
+    "id": "pattern_switch_cross_jpn",
+    "category": "tactical_pattern",
+    "query": "Japan line-breaking switch and cross from free kick ending in a goal",
+    "filters": {"team_id": 778, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Japan",
+    "expected_possession_uids": ["3857255_69"]
+  },
+  {
+    "id": "filter_fra_qf_tchouameni",
+    "category": "filtered_query",
+    "query": "France regular play goal by Aurelien Tchouameni in Quarter-finals",
+    "filters": {"team_id": 771, "stage_name": "Knockout", "ended_in_goal": true, "play_pattern": "Regular Play"},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3869354_44"]
+  },
+  {
+    "id": "filter_fra_qf_giroud_corner",
+    "category": "filtered_query",
+    "query": "France goal from corner by Olivier Giroud in Quarter-finals",
+    "filters": {"team_id": 771, "stage_name": "Knockout", "ended_in_goal": true, "play_pattern": "From Corner"},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3869354_151"]
+  },
+  {
+    "id": "filter_eng_r16_henderson",
+    "category": "filtered_query",
+    "query": "England goal from goal kick by Jordan Henderson in Round of 16",
+    "filters": {"team_id": 768, "stage_name": "Round of 16", "ended_in_goal": true},
+    "expected_team_name": "England",
+    "expected_possession_uids": ["3869118_60"]
+  },
+  {
+    "id": "filter_eng_r16_kane",
+    "category": "filtered_query",
+    "query": "England regular play goal by Harry Kane in Round of 16",
+    "filters": {"team_id": 768, "stage_name": "Round of 16", "ended_in_goal": true, "play_pattern": "Regular Play"},
+    "expected_team_name": "England",
+    "expected_possession_uids": ["3869118_73"]
+  },
+  {
+    "id": "filter_eng_r16_saka",
+    "category": "filtered_query",
+    "query": "England regular play goal by Bukayo Saka in Round of 16",
+    "filters": {"team_id": 768, "stage_name": "Round of 16", "ended_in_goal": true, "play_pattern": "Regular Play"},
+    "expected_team_name": "England",
+    "expected_possession_uids": ["3869118_96"]
+  },
+  {
+    "id": "filter_ned_r16_depay",
+    "category": "filtered_query",
+    "query": "Netherlands regular play goal by Memphis Depay in Round of 16",
+    "filters": {"team_id": 941, "stage_name": "Round of 16", "ended_in_goal": true, "play_pattern": "Regular Play"},
+    "expected_team_name": "Netherlands",
+    "expected_possession_uids": ["3869117_20"]
+  },
+  {
+    "id": "filter_ned_r16_dumfries",
+    "category": "filtered_query",
+    "query": "Netherlands goal from keeper by Denzel Dumfries in Round of 16",
+    "filters": {"team_id": 941, "stage_name": "Round of 16", "ended_in_goal": true},
+    "expected_team_name": "Netherlands",
+    "expected_possession_uids": ["3869117_137"]
+  },
+  {
+    "id": "filter_arg_r16_messi_fk",
+    "category": "filtered_query",
+    "query": "Argentina goal from free kick by Lionel Messi in Round of 16",
+    "filters": {"team_id": 779, "stage_name": "Round of 16", "ended_in_goal": true},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3869151_52"]
+  },
+  {
+    "id": "filter_bra_r16_richarlison",
+    "category": "filtered_query",
+    "query": "Brazil goal from corner by Richarlison in Round of 16",
+    "filters": {"team_id": 781, "stage_name": "Round of 16", "ended_in_goal": true, "play_pattern": "From Corner"},
+    "expected_team_name": "Brazil",
+    "expected_possession_uids": ["3869253_46"]
+  },
+  {
+    "id": "filter_por_r16_ramos",
+    "category": "filtered_query",
+    "query": "Portugal regular play goal by Goncalo Ramos in Round of 16",
+    "filters": {"team_id": 780, "stage_name": "Round of 16", "ended_in_goal": true, "play_pattern": "Regular Play"},
+    "expected_team_name": "Portugal",
+    "expected_possession_uids": ["3869254_91"]
+  },
+  {
+    "id": "filter_jpn_r16_maeda",
+    "category": "filtered_query",
+    "query": "Japan goal from corner by Daizen Maeda in Round of 16",
+    "filters": {"team_id": 778, "stage_name": "Round of 16", "ended_in_goal": true},
+    "expected_team_name": "Japan",
+    "expected_possession_uids": ["3869219_60"]
+  },
+  {
+    "id": "filter_cro_r16_perisic",
+    "category": "filtered_query",
+    "query": "Croatia regular play goal by Ivan Perisic in Round of 16",
+    "filters": {"team_id": 785, "stage_name": "Round of 16", "ended_in_goal": true},
+    "expected_team_name": "Croatia",
+    "expected_possession_uids": ["3869219_87"]
+  },
+  {
+    "id": "similar_arg_final_2nd_counter",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869685_52",
+    "filters": {"play_pattern": "From Counter", "ended_in_goal": true},
+    "expected_possession_uids": ["3869519_61", "3857262_148", "3857282_60"]
+  },
+  {
+    "id": "similar_arg_sf_alvarez_counter",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869519_61",
+    "filters": {"play_pattern": "From Counter", "ended_in_goal": true},
+    "expected_possession_uids": ["3869685_52", "3857262_148", "3857282_60"]
+  },
+  {
+    "id": "similar_fra_qf_giroud_corner",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869354_151",
+    "filters": {"stage_name": "Round of 16", "play_pattern": "From Corner", "ended_in_goal": true},
+    "expected_possession_uids": ["3869117_125", "3869219_60", "3869253_46", "3869254_58", "3869254_98"]
+  },
+  {
+    "id": "similar_arg_r16_alvarez_regular",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869151_89",
+    "filters": {"team_id": 779, "stage_name": "Knockout", "ended_in_goal": true},
+    "expected_team_name": "Argentina",
+    "expected_possession_uids": ["3869685_228", "3869321_54", "3869519_61", "3869519_127", "3869685_52"]
+  },
+  {
+    "id": "similar_fra_r16_mbappe_regular",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869152_121",
+    "filters": {"team_id": 771, "stage_name": "Knockout", "ended_in_goal": true},
+    "expected_team_name": "France",
+    "expected_possession_uids": ["3869152_143", "3869354_44", "3869685_165", "3869552_6", "3869552_126"]
+  },
+  {
+    "id": "similar_bra_r16_vinicius",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869253_13",
+    "filters": {"team_id": 781, "ended_in_goal": true},
+    "expected_team_name": "Brazil",
+    "expected_possession_uids": ["3869420_229", "3869253_55", "3869253_46", "3857258_133"]
+  },
+  {
+    "id": "similar_eng_r16_kane_regular",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869118_73",
+    "filters": {"team_id": 768, "stage_name": "Knockout", "ended_in_goal": true},
+    "expected_team_name": "England",
+    "expected_possession_uids": ["3869118_96", "3869118_60", "3869354_100"]
+  },
+  {
+    "id": "similar_ned_r16_depay_regular",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "3869117_20",
+    "filters": {"team_id": 941, "stage_name": "Knockout", "ended_in_goal": true},
+    "expected_team_name": "Netherlands",
+    "expected_possession_uids": ["3869117_72", "3869117_137", "3869321_133", "3869321_162"]
+  }
+]
