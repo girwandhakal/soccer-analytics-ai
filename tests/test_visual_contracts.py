@@ -4,9 +4,10 @@ import unittest
 
 from pydantic import ValidationError
 
-from backend.api.schemas import ChartSpec, DatasetColumn, DatasetSpec
+from backend.api.schemas import ChartSpec, DatasetColumn, DatasetProvenance, DatasetSpec
 from backend.api.visuals import (
     ChartValidationError,
+    SEQUENCE_COORDINATE_SYSTEM,
     build_visual_payload,
     summarize_dataset_for_planner,
     validate_charts_against_datasets,
@@ -14,6 +15,38 @@ from backend.api.visuals import (
 
 
 class TestVisualContracts(unittest.TestCase):
+    def test_sequence_map_requires_both_datasets_and_tactical_provenance(self) -> None:
+        provenance = DatasetProvenance(
+            coordinate_system=SEQUENCE_COORDINATE_SYSTEM,
+            scope_note="Semantic encoder unavailable (fts_fallback)",
+        )
+        chart = ChartSpec(
+            id="sequence_map", title="Possessions", type="sequence_map",
+            data_source="sequence_summary", secondary_data_source="sequence_events",
+        )
+        summary = DatasetSpec(
+            id="sequence_summary", title="Possessions", rows=[], provenance=provenance,
+            columns=[DatasetColumn(key=key, label=key, type="string")
+                     for key in ("possession_uid", "match_label", "team_name")],
+        )
+        events = DatasetSpec(
+            id="sequence_events", title="Steps", rows=[], provenance=provenance,
+            columns=[DatasetColumn(key=key, label=key, type=kind) for key, kind in (
+                ("possession_uid", "string"), ("step_index", "integer"), ("x", "number"),
+                ("y", "number"), ("type_name", "string"),
+            )],
+        )
+        self.assertEqual(validate_charts_against_datasets([chart], [summary, events]), [chart])
+        for invalid in (
+            [summary],
+            [summary.model_copy(update={"columns": summary.columns[:-1]}), events],
+            [summary, events.model_copy(update={"columns": events.columns[:-1]})],
+            [summary, events.model_copy(update={"provenance": DatasetProvenance()})],
+            [summary, events.model_copy(update={"provenance": provenance.model_copy(update={"scope_note": "Other"})})],
+        ):
+            with self.subTest(datasets=invalid), self.assertRaises(ChartValidationError):
+                validate_charts_against_datasets([chart], invalid)
+
     def test_dual_shot_map_requires_both_datasets_and_labels(self) -> None:
         columns = [DatasetColumn(key=k, label=k, type="number") for k in ("x", "y")]
         first = DatasetSpec(id="a", title="A", columns=columns, rows=[])

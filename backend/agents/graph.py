@@ -1,8 +1,9 @@
 """LangGraph workflow for the Phase 2 conversational SQL analyst."""
 
+from contextlib import nullcontext
 import json
 import re
-from typing import Any, Literal
+from typing import Any
 from uuid import uuid4
 
 from langchain_openai import ChatOpenAI
@@ -14,8 +15,8 @@ from pydantic import BaseModel, Field
 
 from backend.agents.cost import TokenCostTracker, estimate_cost_usd
 from backend.agents.comparison import run_comparison_tool
-from backend.agents.state import AnalystState
-from backend.api.schemas import ChartSpec, DatasetSpec, VisualPlan
+from backend.agents.state import AnalystState, TurnPlan, tactical_context
+from backend.api.schemas import ChartSpec, DatasetSpec, SequenceFilters, VisualPlan
 from backend.api.visuals import (
     ChartValidationError,
     build_visual_payload,
@@ -26,6 +27,7 @@ from backend.sql.executor import execute_readonly_sql
 from backend.sql.schema_context import build_schema_context
 from backend.sql.validator import SQLValidationError
 from backend.tools.resolve_entity import resolve_entity
+from backend.tools.search_sequences import SequenceNotFound, resolve_goal_reference, search_tactical_sequences
 from backend.tools.spatial import (
     generate_pass_network,
     generate_pitch_heatmap,
@@ -40,44 +42,6 @@ MAX_REPAIR_ATTEMPTS = 2
 PIE_CHART_REQUEST = re.compile(r"\bpie[\s-]+chart\b", re.IGNORECASE)
 VISUAL_FORMAT_REQUEST = re.compile(r"\b(?:chart|graph|plot|table|visuali[sz]e)\b", re.IGNORECASE)
 DEFAULT_MODEL = "gpt-6-luna"
-
-
-class TurnPlan(BaseModel):
-    intent: Literal["quantitative_sql", "spatial_analysis", "comparison", "clarification", "unanswerable"] = Field(
-        description=(
-            "Use spatial_analysis for shot maps, passing networks, xG race timelines, or pitch heatmaps; "
-            "quantitative_sql for general 2022 World Cup rankings, comparisons, or SQL questions; "
-            "unanswerable if out of scope."
-        )
-    )
-    spatial_tools: list[Literal["shot_map", "pass_network", "xg_race", "pitch_heatmap"]] = Field(
-        default_factory=list,
-        description="Spatial/tactical tools to run when intent='spatial_analysis'.",
-    )
-    match_stage_hint: str | None = Field(
-        default=None,
-        description="Optional stage name like 'Final', 'Semi-finals', 'Quarter-finals', or 'Round of 16' when a specific match is named.",
-    )
-    player_queries: list[str] = Field(
-        default_factory=list,
-        description="Player names or surnames mentioned in the current message.",
-    )
-    team_queries: list[str] = Field(
-        default_factory=list,
-        description="National team names mentioned in the current message.",
-    )
-    reset_prior_entities: bool = Field(
-        default=False,
-        description="True if the user is switching to a new subject; False if refining prior entities.",
-    )
-    stage_filter: Literal["keep", "all", "group", "knockout"] = Field(
-        default="keep",
-        description="Stage scope requested by the user; 'keep' preserves prior turn filter.",
-    )
-    reason: str | None = Field(
-        default=None,
-        description="Brief explanation when intent is clarification or unanswerable.",
-    )
 
 
 class SQLCandidate(BaseModel):
@@ -286,6 +250,15 @@ def _plan_and_resolve(
         "and whether a tournament stage filter is requested.\n"
         "Use intent='spatial_analysis' and populate spatial_tools when the user explicitly asks for a "
         "shot map, passing network, xG race/timeline for a match, or pitch/territory heatmap.\n"
+        "Use intent='tactical_search' to find or replay matching possessions, such as fast counter-attacks "
+        "ending in a shot, or plays similar to a specific goal. Set play_pattern_filter='From Counter' for "
+        "counter-attacks. Set tactical_top_k=1 for singular/superlative requests (e.g. 'the quickest', "
+        "'the highest xG', 'the best') or the requested count when given; otherwise leave tactical_top_k null. "
+        "Set tactical_sort_by when ordering by speed ('duration_asc'/'duration_desc'), xG ('xg_desc'), or "
+        "passes ('passes_desc'/'passes_asc'). For a goal reference, extract its scoring "
+        "team, ordinal goal (e.g. '2nd goal') and match_stage_hint separately. Leave tactical_query empty for "
+        "pure search by example, metric-sorted filter queries, or a filter-only follow-up. Use tactical_search again when the user refines "
+        "prior tactical results, and preserve prior entities for these follow-ups.\n"
         "Use intent='comparison' for a head-to-head comparison of two named players or two named teams, "
         "including their shot maps. Use 'quantitative_sql' for other data questions and rankings.\n"
         "Mark intent='unanswerable' only if the question is unrelated to 2022 World Cup match/player/team data "
@@ -300,6 +273,8 @@ def _plan_and_resolve(
     filters = dict(state.get("effective_filters") or {"stage": "all"})
     if plan.stage_filter != "keep":
         filters["stage"] = plan.stage_filter
+
+    prior_tactical = filters.pop("tactical_search", None)
 
     if plan.intent == "unanswerable":
         detail = plan.reason or "Out of 2022 World Cup dataset scope."
@@ -405,7 +380,10 @@ def _plan_and_resolve(
     head_to_head = plan.intent == "comparison" or bool(
         re.search(r"\b(compare|versus|vs\.?|head.to.head)\b", state["user_message"], re.IGNORECASE)
     )
-    if head_to_head and ((len(players_out) == 2 and not teams_out) or
+    if plan.intent == "tactical_search":
+        filters["tactical_search"] = tactical_context(plan, state["user_message"], prior_tactical)
+        resolved_intent = "tactical_search"
+    elif head_to_head and ((len(players_out) == 2 and not teams_out) or
                          (len(teams_out) == 2 and not players_out)):
         resolved_intent = "comparison"
     else:
@@ -713,6 +691,166 @@ def _run_spatial_tools(state: AnalystState, dsn: str | None) -> dict[str, Any]:
     }
 
 
+def _goal_ordinal(hint: str) -> int | None:
+    word = re.search(r"\b(first|second|third|fourth|fifth|[1-9][0-9]?(?:st|nd|rd|th))\s+goal\b", hint.lower())
+    if not word:
+        return None
+    token = word[1]
+    if token[0].isdigit():
+        return int(token[:-2])
+    return ("first", "second", "third", "fourth", "fifth").index(token) + 1
+
+
+def _tactical_span():
+    try:
+        from langfuse import get_client
+    except ImportError:
+        return nullcontext()
+    return get_client().start_as_current_observation(name="run_tactical_search", as_type="span")
+
+
+def _run_tactical_search(state: AnalystState, dsn: str | None) -> dict[str, Any]:
+    stage = "run_tactical_search"
+    label = "Searching tactical sequences"
+    _emit({"type": "stage", "stage": stage, "label": label})
+    effective = dict(state["effective_filters"])
+    context = dict(effective["tactical_search"])
+    entities = state["resolved_entities"]
+    teams = entities.get("teams", [])
+    players = entities.get("players", [])
+    reference_uid = context.get("reference_possession_uid")
+    hint = context.get("reference_shot_hint")
+    has_reference = bool(reference_uid or hint)
+    try:
+        if hint and not reference_uid:
+            stage_hint = context.get("reference_stage")
+            ordinal = _goal_ordinal(hint)
+            match_id = _resolve_match_id_for_spatial(teams, stage_hint, dsn) if stage_hint or len(teams) >= 2 else None
+            if not (teams and ordinal and match_id):
+                raise SequenceNotFound("Please specify the scoring team, goal number, and match for the reference play.")
+            reference_uid = resolve_goal_reference(match_id, teams[0]["team_id"], ordinal, dsn=dsn)
+            context["reference_possession_uid"] = reference_uid
+
+        outcome = context.get("outcome")
+        filters = SequenceFilters(
+            # The scoring team identifies the example independently of the search cohort.
+            team_id=teams[0]["team_id"] if len(teams) == 1 and not has_reference else None,
+            involved_player_ids=[player["player_id"] for player in players] if not has_reference else [],
+            stage_name=context.get("stage_name") or effective.get("stage"),
+            play_pattern=context.get("play_pattern"),
+            ended_in_shot=True if outcome == "shot" else None,
+            ended_in_goal=True if outcome == "goal" else None,
+        )
+        query = context.get("query")
+        top_k = int(context.get("top_k") or 5)
+        sort_by = context.get("sort_by") or "relevance"
+        with _tactical_span() as span:
+            result = search_tactical_sequences(
+                query[:2048] if query else None, filters, reference_uid, top_k=top_k, sort_by=sort_by, dsn=dsn,
+            )
+            if span is not None:
+                span.update(metadata={
+                    "search_mode": result.search_mode, "cache_hit": result.cache_hit,
+                    "model_version": result.model_version, "effective_filters": filters.model_dump(exclude_none=True),
+                    "top_k": top_k, "sort_by": sort_by, "result_count": len(result.datasets[0].rows),
+                })
+    except SequenceNotFound as exc:
+        _emit({"type": "stage_done", "stage": stage, "label": label, "detail": str(exc)})
+        return {"status": "clarification", "answer_markdown": str(exc)}
+    except psycopg.Error:
+        detail = "The tactical sequence index is currently unavailable."
+        _emit({"type": "stage_done", "stage": stage, "label": label, "detail": detail})
+        return {"status": "unanswerable", "answer_markdown": detail}
+
+    summary = result.datasets[0]
+    detail = f"{len(summary.rows)} matching possessions"
+    _emit({"type": "stage_done", "stage": stage, "label": label, "detail": detail})
+    return {
+        "effective_filters": {**effective, "tactical_search": context},
+        "sequence_scope_note": result.scope_note,
+        "tool_datasets": [dataset.model_dump() for dataset in result.datasets],
+        "tool_charts": [chart.model_dump() for chart in result.charts],
+        "query_columns": [column.key for column in summary.columns],
+        "query_rows": summary.rows,
+        "reasoning_steps": _append_step(state, stage, label, detail),
+        "status": "partial" if result.search_mode == "fts_fallback" else "answered",
+    }
+
+
+_SORT_LEAD_INS = {
+    "duration_asc": "quickest",
+    "duration_desc": "longest",
+    "xg_desc": "highest-xG",
+    "passes_desc": "longest passing",
+    "passes_asc": "shortest passing",
+}
+_PATTERN_NOUNS = {
+    "From Counter": "counter-attack",
+    "From Corner": "corner sequence",
+    "From Free Kick": "free-kick sequence",
+    "From Throw In": "throw-in sequence",
+    "From Goal Kick": "goal-kick sequence",
+    "From Kick Off": "kick-off sequence",
+}
+
+
+def _format_shot_summary(shots: list[dict[str, Any]]) -> str:
+    if not shots:
+        return ""
+    marks = ", ".join(
+        f"{shot['minute']}:{shot['second']:02d} ({shot['xg']:.2f} xG"
+        + (f", {shot['player_name']}" if shot.get("player_name") else "")
+        + ")"
+        for shot in shots
+    )
+    return f"ending with a shot at {marks}" if len(shots) == 1 else f"ending with shots at {marks}"
+
+
+def _tactical_answer(datasets: list[DatasetSpec], scope_note: str, sort_by: str = "relevance") -> str:
+    summary, events = datasets
+    if not summary.rows:
+        return "No possessions matched the search and filters."
+
+    shots_by_uid: dict[str, list[dict[str, Any]]] = {}
+    for event in events.rows:
+        if event["type_name"] == "Shot" and event["xg"] is not None and event["is_possession_team"]:
+            shots_by_uid.setdefault(event["possession_uid"], []).append(event)
+
+    # Single-result answers (e.g. superlative queries) read as direct prose rather than a numbered list.
+    if len(summary.rows) == 1 and sort_by in _SORT_LEAD_INS:
+        row = summary.rows[0]
+        start = f"{row['minute']}:{row['second']:02d}"
+        noun = _PATTERN_NOUNS.get(row.get("play_pattern"), "sequence")
+        lead = f"The {_SORT_LEAD_INS[sort_by]} {noun} by **{row['team_name']}**"
+        timing = f"starting at **{start}**"
+        if row.get("duration_sec") is not None:
+            timing += f" and lasting **{row['duration_sec']:.1f}s**"
+        if row.get("pass_count") is not None:
+            passes = int(row["pass_count"])
+            timing += f" ({passes} {'pass' if passes == 1 else 'passes'})"
+        shot_part = _format_shot_summary(shots_by_uid.get(row["possession_uid"], []))
+        sentence = f"{lead} was in **{row['match_label']}** ({row['stage_name']}), {timing}"
+        sentence += f", {shot_part}." if shot_part else "."
+        return f"{sentence}\n\n{scope_note}" if "Semantic encoder unavailable" in scope_note else sentence
+
+    lines = []
+    for row in summary.rows:
+        start = f"{row['minute']}:{row['second']:02d}"
+        shots = shots_by_uid.get(row["possession_uid"], [])
+        detail = f"{row['team_name']} in {row['match_label']} ({row['stage_name']}), starting at **{start}**"
+        if row.get("duration_sec") is not None:
+            detail += f" ({row['duration_sec']:.1f}s)"
+        detail += "."
+        if shots:
+            marks = ", ".join(
+                f"{shot['minute']}:{shot['second']:02d} ({shot['xg']:.2f} xG)" for shot in shots
+            )
+            detail += f" Shot at {marks}." if len(shots) == 1 else f" Shots at {marks}."
+        lines.append(f"{row['rank']}. {detail}")
+    matched = "\n".join(lines)
+    return f"{matched}\n\n{scope_note}" if sort_by == "relevance" or "Semantic encoder unavailable" in scope_note else matched
+
+
 def _plan_visuals_with_retry(
     llm: Any,
     state: AnalystState,
@@ -817,6 +955,21 @@ def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
     writing = {"stage": "write_answer", "label": "Writing answer", "detail": ""}
     _emit({"type": "stage", **writing})
     _emit({"type": "answer_start"})
+
+    scope_note = state.get("sequence_scope_note")
+    if scope_note:
+        sort_by = ((state.get("effective_filters") or {}).get("tactical_search") or {}).get("sort_by", "relevance")
+        answer_text = _tactical_answer(datasets, scope_note, sort_by=sort_by)
+        _emit({"type": "text_delta", "delta": answer_text})
+        _emit({"type": "stage_done", **writing})
+        steps.append({"step": writing["stage"], "label": writing["label"], "detail": ""})
+        return {
+            "status": state["status"],
+            "answer_markdown": answer_text,
+            "reasoning_steps": steps,
+            "datasets": serialized_datasets,
+            "charts": serialized_charts,
+        }
 
     truncation_note = (
         "Note: Result set was truncated at 100 rows." if state.get("query_truncated") else ""
@@ -931,6 +1084,8 @@ def _save_turn(state: AnalystState, dsn: str | None) -> dict[str, Any]:
 
 
 def _route_after_plan(state: AnalystState) -> str:
+    if state.get("intent") == "tactical_search":
+        return "run_tactical_search"
     if state.get("intent") == "comparison":
         return "run_comparison"
     if state.get("intent") == "spatial_analysis":
@@ -955,6 +1110,7 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     graph = StateGraph(AnalystState)
     graph.add_node("load_session", lambda s: _load_session(s, dsn))
     graph.add_node("plan_and_resolve", lambda s: _plan_and_resolve(s, model, dsn))
+    graph.add_node("run_tactical_search", lambda s: _run_tactical_search(s, dsn))
     graph.add_node("run_spatial_tools", lambda s: _run_spatial_tools(s, dsn))
     graph.add_node("run_comparison", lambda s: run_comparison_tool(s, dsn))
     graph.add_node("generate_sql", lambda s: _generate_sql(s, model))
@@ -969,6 +1125,7 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
         "plan_and_resolve",
         _route_after_plan,
         {
+            "run_tactical_search": "run_tactical_search",
             "run_spatial_tools": "run_spatial_tools",
             "run_comparison": "run_comparison",
             "generate_sql": "generate_sql",
@@ -976,6 +1133,11 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
         },
     )
     graph.add_edge("run_spatial_tools", "synthesize_answer")
+    graph.add_conditional_edges(
+        "run_tactical_search",
+        lambda s: "synthesize_answer" if s.get("sequence_scope_note") else "save_turn",
+        {"save_turn": "save_turn", "synthesize_answer": "synthesize_answer"},
+    )
     graph.add_conditional_edges(
         "run_comparison",
         lambda s: "save_turn" if s.get("status") == "unanswerable" else "synthesize_answer",

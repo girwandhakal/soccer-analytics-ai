@@ -47,6 +47,9 @@ function widgetSizeLimits(type: ChartType) {
   if (type === "kpi_card") {
     return { minW: 2, maxW: 12, minH: 3, maxH: 8 };
   }
+  if (type === "sequence_map") {
+    return { minW: 5, maxW: 5, minH: 11, maxH: 11, isResizable: false };
+  }
   if (isPitchChart(type) || RADIAL_TYPES.has(type)) {
     return { minW: 4, maxW: 12, minH: 7, maxH: 14 };
   }

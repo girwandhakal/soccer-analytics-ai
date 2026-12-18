@@ -142,7 +142,7 @@ export function ChartRenderer({
             dataset={dataset}
             secondaryDataset={secondaryDataset}
             expanded={expanded}
-            fillContainer={fillContainer}
+            fillContainer={fillContainer && chart.type !== "sequence_map"}
           />
         ) : (
           <EChartsSurface

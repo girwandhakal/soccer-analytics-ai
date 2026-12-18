@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import * as d3 from "d3";
 import type { ChartSpec, DatasetSpec, JsonScalar } from "@/lib/api";
+import { SequenceMapLayer, SimilarPlays } from "./sequence-map";
 import { SoccerPitch } from "./soccer-pitch";
 
 type TooltipState = {
@@ -30,12 +31,14 @@ function ShotMapLayer({
   onHover,
   radiusScale,
   color,
+  onSelect,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   onHover: (tip: TooltipState) => void;
   radiusScale?: (x: number) => number;
   color?: string;
+  onSelect?: (id: string, label: string) => void;
 }) {
   const xKey = chart.x_key ?? "location_x";
   const yKey = chart.y_key ?? "location_y";
@@ -67,11 +70,23 @@ function ShotMapLayer({
         const label = [minute, player].filter(Boolean).join(" ");
         const radius = (radiusScale ?? rScale)(xg);
         const isHovered = hoveredIdx === idx;
+        const shotId = typeof row.event_id === "string" ? row.event_id : null;
+        const select = shotId && onSelect ? () => onSelect(shotId, label || "Shot") : undefined;
 
         return (
           <g
-            key={idx}
-            className="pitch-draw-in cursor-pointer"
+            key={shotId ?? idx}
+            role={select ? "button" : undefined}
+            tabIndex={select ? 0 : undefined}
+            aria-label={select ? "Select shot by " + label : undefined}
+            onClick={select}
+            onKeyDown={select ? (event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                select();
+              }
+            } : undefined}
+            className="pitch-draw-in cursor-pointer focus-visible:outline-2 focus-visible:outline-teal-700"
             style={{ animationDelay: `${Math.min(idx * 12, 260)}ms` }}
             onMouseEnter={(e) => {
               setHoveredIdx(idx);
@@ -411,7 +426,7 @@ export const SHOT_MAP_LEGEND = [
 
 export function isPitchChart(type: ChartSpec["type"]) {
   return type === "shot_map" || type === "dual_shot_map" || type === "pass_network" ||
-    type === "pitch_heatmap" || type === "pass_sonar";
+    type === "pitch_heatmap" || type === "pass_sonar" || type === "sequence_map";
 }
 
 export function PitchChart({
@@ -420,19 +435,27 @@ export function PitchChart({
   secondaryDataset,
   expanded = false,
   fillContainer = false,
+  staticFrame = false,
 }: {
   chart: ChartSpec;
   dataset: DatasetSpec;
   secondaryDataset?: DatasetSpec;
   expanded?: boolean;
   fillContainer?: boolean;
+  staticFrame?: boolean;
 }) {
   const [tooltip, setTooltip] = useState<TooltipState>(null);
+  const [shot, setShot] = useState<{ id: string; label: string } | null>(null);
+  const hasSelectableShots = !staticFrame && dataset.columns.some((column) => column.key === "event_id") && dataset.rows.length > 0;
   const pitchMode =
     chart.pitch_mode ?? (chart.type === "shot_map" ? "attacking_half" : "full");
 
+  if (chart.type === "sequence_map") {
+    return <SequenceMapLayer dataset={dataset} events={secondaryDataset} staticFrame={staticFrame} />;
+  }
+
   return (
-    <div className={fillContainer && !expanded ? "relative flex h-full w-full flex-col justify-between" : "relative"}>
+    <div className={fillContainer && !expanded && !shot ? "relative flex h-full w-full flex-col justify-between" : "relative"}>
       <div
         className={
           expanded
@@ -458,7 +481,8 @@ export function PitchChart({
           }
         >
           {chart.type === "shot_map" && (
-            <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip} />
+            <ShotMapLayer chart={chart} dataset={dataset} onHover={setTooltip}
+              onSelect={staticFrame ? undefined : (id, label) => setShot({ id, label })} />
           )}
           {chart.type === "pass_network" && (
             <PassNetworkLayer
@@ -509,6 +533,13 @@ export function PitchChart({
               </span>
             ))}
           </div>
+          {hasSelectableShots && !shot && <span>Select a shot to find similar plays.</span>}
+          {shot && (
+            <div className="w-full">
+              <p className="mb-2 font-medium text-foreground">{shot.label}</p>
+              <SimilarPlays key={shot.id} referenceId={shot.id} dataset={dataset} />
+            </div>
+          )}
         </div>
       )}
     </div>
