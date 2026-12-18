@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronDown, ChevronLeft, ChevronRight, Pause, Play, StepBack, StepForward } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Pause, Play, StepBack, StepForward, Users, X } from "lucide-react";
 import { type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { TooltipIconButton } from "@/components/tooltip-icon-button";
 import { findSimilarSequences, type DatasetSpec, type JsonScalar, type SequenceSearchResponse } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { SoccerPitch } from "./soccer-pitch";
 
 type SequenceRow = DatasetSpec["rows"][number];
@@ -52,14 +53,12 @@ function SequencePitch({
   activeIndex,
   frame,
   focusHalf,
-  fullTrail,
   staticFrame,
 }: {
   steps: SequenceRow[];
   activeIndex: number;
   frame: FramePlayer[];
   focusHalf: boolean;
-  fullTrail: boolean;
   staticFrame: boolean;
 }) {
   const passMarkerId = useId();
@@ -97,7 +96,7 @@ function SequencePitch({
         const endY = num(event.end_y);
 
         return (
-          <g key={String(event.event_id ?? event.step_index)} opacity={active || staticFrame ? 1 : index >= firstRecent ? 0.65 : fullTrail ? 0.32 : 0.13}>
+          <g key={String(event.event_id ?? event.step_index)} opacity={active || staticFrame ? 1 : index >= firstRecent ? 0.65 : 0.13}>
             <line
               x1={x} y1={y} x2={endX} y2={endY}
               stroke={color}
@@ -131,7 +130,7 @@ function SequencePitch({
         const y = num(event.y);
         const isShot = event.type_name === "Shot";
         const active = index === activeIndex;
-        if (!fullTrail && !staticFrame && index < firstRecent) return null;
+        if (!staticFrame && index < firstRecent) return null;
         const color = stepColor(event.type_name);
         const radius = isShot ? Math.max(1.8, 1.5 + 2.2 * Math.sqrt(Math.max(0, num(event.xg)))) : active ? 1.85 : 1.45;
 
@@ -244,18 +243,15 @@ function ReplayScrubber({
 }
 
 function SequenceReplay({
-  row,
   steps,
   staticFrame,
 }: {
-  row: SequenceRow;
   steps: SequenceRow[];
   staticFrame: boolean;
 }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [freeze, setFreeze] = useState(false);
-  const [fullTrail, setFullTrail] = useState(false);
 
   const last = steps.length - 1;
   const activeIndex = staticFrame ? last : Math.min(step, last);
@@ -290,7 +286,7 @@ function SequenceReplay({
         readFrame(event.freeze_frame_json).every(({ location }) => location[0] >= 54),
     );
   const pitch = (
-    <SequencePitch steps={steps} activeIndex={activeIndex} frame={frame} focusHalf={focusHalf} fullTrail={fullTrail} staticFrame={staticFrame} />
+    <SequencePitch steps={steps} activeIndex={activeIndex} frame={frame} focusHalf={focusHalf} staticFrame={staticFrame} />
   );
   if (staticFrame) return pitch;
   if (!active) return <p className="py-4 text-sm text-muted-foreground">No events in this possession.</p>;
@@ -301,31 +297,19 @@ function SequenceReplay({
     <>
       <div className={`mx-auto w-full ${focusHalf ? "max-w-80" : "max-w-xl"}`}>
         {pitch}
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs">
-          <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground" aria-label="Pitch legend">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 border-t-2 border-teal-700" aria-hidden="true" /> Pass
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3 border-t-2 border-dashed border-amber-700" aria-hidden="true" /> Carry
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-1.5 rotate-45 bg-amber-700" aria-hidden="true" /> Dribble
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="size-2 rounded-full bg-rose-600" aria-hidden="true" /> Shot
-            </span>
-          </div>
-          {last >= RECENT_STEPS && (
-            <button
-              type="button"
-              className={REPLAY_CONTROL + " aria-pressed:border-teal-700 aria-pressed:text-teal-800"}
-              aria-pressed={fullTrail}
-              onClick={() => setFullTrail(!fullTrail)}
-            >
-              Full trail
-            </button>
-          )}
+        <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="Pitch legend">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 border-t-2 border-teal-700" aria-hidden="true" /> Pass
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-3 border-t-2 border-dashed border-amber-700" aria-hidden="true" /> Carry
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-1.5 rotate-45 bg-amber-700" aria-hidden="true" /> Dribble
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-rose-600" aria-hidden="true" /> Shot
+          </span>
         </div>
 
         <div className="mt-1 flex min-w-0 items-center gap-1 sm:gap-2">
@@ -361,34 +345,30 @@ function SequenceReplay({
             <StepForward aria-hidden="true" className="size-4" />
           </TooltipIconButton>
           <ReplayScrubber steps={steps} index={activeIndex} onSeek={goTo} />
-        </div>
-
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-t border-border pt-2">
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="text-xs text-muted-foreground tabular-nums">{clock(active)}</span>
-              <strong className={eventName(active) === "Goal" ? "font-semibold text-rose-700" : "font-semibold"}>{eventName(active)}</strong>
-              {active.player_name && <span className="text-muted-foreground">{active.player_name}</span>}
-            </p>
-            <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-              <span>{row.match_label}</span>
-              {goal && active !== goal && (
-                <button type="button" className="font-medium text-rose-700 underline-offset-2 hover:underline focus-visible:underline" onClick={() => goTo(steps.indexOf(goal))}>
-                  Goal {goal.player_name} {clock(goal)}
-                </button>
-              )}
-            </p>
-          </div>
           {hasAnyFrame && (
-            <button
+            <TooltipIconButton
               type="button"
-              className={REPLAY_CONTROL + " shrink-0 aria-pressed:border-teal-700 aria-pressed:text-teal-800"}
+              tooltip={freeze ? "Hide 360° frame" : availableFrame.length ? "Show 360° frame" : "No 360° frame at this event"}
+              side="top"
+              className="size-9 shrink-0 rounded-full border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900 disabled:opacity-40"
               aria-pressed={freeze}
-              aria-label={availableFrame.length ? "360° frame" : "360° frame unavailable at this event"}
               disabled={!availableFrame.length && !freeze}
               onClick={() => setFreeze(!freeze)}
             >
-              {availableFrame.length || freeze ? "360° frame" : "No 360° frame"}
+              <Users aria-hidden="true" className="size-4" />
+            </TooltipIconButton>
+          )}
+        </div>
+
+        <div className="border-t border-border pt-2">
+          <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+            <span className="text-xs text-muted-foreground tabular-nums">{clock(active)}</span>
+            <strong className={eventName(active) === "Goal" ? "font-semibold text-rose-700" : "font-semibold"}>{eventName(active)}</strong>
+            {active.player_name && <span className="text-muted-foreground">{active.player_name}</span>}
+          </p>
+          {goal && active !== goal && (
+            <button type="button" className="mt-0.5 text-xs font-medium text-rose-700 underline-offset-2 hover:underline focus-visible:underline" onClick={() => goTo(steps.indexOf(goal))}>
+              Goal {goal.player_name} {clock(goal)}
             </button>
           )}
         </div>
@@ -489,36 +469,124 @@ function SequencePicker({
   scopeNote: string;
   onSelect: (index: number) => void;
 }) {
-  const metric = rankingValue(rows[selectedIndex], scopeNote);
-  if (rows.length === 1) return <p className="mb-2 text-sm font-semibold tabular-nums">{metric}</p>;
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelId = useId();
+  const row = rows[selectedIndex];
+  const metric = rankingValue(row, scopeNote);
+  const match = String(row.match_label ?? "Possession");
 
+  useEffect(() => {
+    if (!open) return;
+    function handleOutsidePress(event: globalThis.PointerEvent) {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutsidePress);
+    return () => document.removeEventListener("pointerdown", handleOutsidePress);
+  }, [open]);
+
+  function closePicker() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  if (rows.length === 1) {
+    return (
+      <p className="mb-2 flex flex-wrap justify-center gap-x-3 text-center text-sm tabular-nums">
+        <span className="text-muted-foreground">{match}</span>
+        <strong className="font-semibold">{metric}</strong>
+      </p>
+    );
+  }
+
+  const ExpansionIcon = open ? X : ChevronDown;
   return (
-    <div role="group" aria-label="Ranked possessions" className="mb-2 inline-flex max-w-full items-center rounded-lg border border-border bg-card">
-      <TooltipIconButton type="button" tooltip="Previous possession" className="size-8 shrink-0"
-        onClick={() => onSelect(selectedIndex - 1)} disabled={selectedIndex === 0}>
-        <ChevronLeft className="size-4" aria-hidden="true" />
-      </TooltipIconButton>
-      <label className="relative flex min-h-8 min-w-0 items-center gap-3 rounded-md px-2 text-sm tabular-nums hover:bg-secondary focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-teal-700">
-        <span aria-hidden="true" className="shrink-0 text-xs text-muted-foreground">{selectedIndex + 1} of {rows.length}</span>
-        <span aria-hidden="true" className="truncate font-semibold">{metric}</span>
-        <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-        <select
-          aria-label="Choose possession"
-          value={selectedIndex}
-          onChange={(event) => onSelect(Number(event.currentTarget.value))}
-          className="absolute inset-0 size-full cursor-pointer opacity-0"
+    <div
+      ref={containerRef}
+      role="group"
+      aria-label="Ranked possessions"
+      className="relative mb-2 h-9"
+      onKeyDown={(event) => {
+        if (open && event.key === "Escape") {
+          event.stopPropagation();
+          closePicker();
+        }
+      }}
+    >
+      {/* The centered panel expands over the pitch without moving the replay. */}
+      <div className={cn(
+        "absolute top-0 left-1/2 z-30 -translate-x-1/2 overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+        open
+          ? "w-[min(100%,24rem)] rounded-xl border-foreground shadow-[0_10px_24px_-6px_rgba(10,10,10,0.14)] ring-1 ring-foreground"
+          : "w-[min(100%,19rem)] rounded-lg border-border",
+      )}>
+        <div className="flex h-[34px] items-center">
+          <TooltipIconButton
+            type="button"
+            tooltip="Previous possession"
+            className="size-8 shrink-0"
+            onClick={() => onSelect(selectedIndex - 1)}
+            disabled={selectedIndex === 0}
+          >
+            <ChevronLeft className="size-4" aria-hidden="true" />
+          </TooltipIconButton>
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={() => setOpen(!open)}
+            aria-expanded={open}
+            aria-controls={panelId}
+            title={match}
+            className="flex h-full min-w-0 flex-1 items-center justify-center gap-3 rounded-sm px-1 text-xs tabular-nums hover:bg-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700"
+          >
+            <span className="truncate text-muted-foreground">{match}</span>
+            <strong className="shrink-0 text-sm font-semibold">{metric}</strong>
+            <ExpansionIcon aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+          </button>
+          <TooltipIconButton
+            type="button"
+            tooltip="Next possession"
+            className="size-8 shrink-0"
+            onClick={() => onSelect(selectedIndex + 1)}
+            disabled={selectedIndex === rows.length - 1}
+          >
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </TooltipIconButton>
+        </div>
+        <div
+          id={panelId}
+          inert={!open}
+          className={cn(
+            "grid motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
+          )}
         >
-          {rows.map((item, index) => (
-            <option key={String(item.possession_uid)} value={index}>
-              {index + 1}. {item.match_label}, {rankingValue(item, scopeNote)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <TooltipIconButton type="button" tooltip="Next possession" className="size-8 shrink-0"
-        onClick={() => onSelect(selectedIndex + 1)} disabled={selectedIndex === rows.length - 1}>
-        <ChevronRight className="size-4" aria-hidden="true" />
-      </TooltipIconButton>
+          <div className="min-h-0 overflow-hidden">
+            <div className="max-h-52 space-y-0.5 overflow-y-auto overscroll-contain border-t border-border p-1.5">
+              {rows.map((item, index) => (
+                <button
+                  type="button"
+                  key={String(item.possession_uid)}
+                  onClick={() => {
+                    onSelect(index);
+                    closePicker();
+                  }}
+                  aria-pressed={index === selectedIndex}
+                  title={String(item.match_label ?? "Possession")}
+                  className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-xs tabular-nums hover:bg-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700 aria-pressed:bg-secondary"
+                >
+                  <span className="min-w-0 flex-1 truncate">{item.match_label ?? "Possession"}</span>
+                  <strong className="shrink-0 font-semibold">{rankingValue(item, scopeNote)}</strong>
+                  <Check aria-hidden="true" className={cn("size-3.5 shrink-0", index !== selectedIndex && "invisible")} />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
@@ -558,7 +626,6 @@ export function SequenceMapLayer({
       )}
       <SequenceReplay
         key={String(row.possession_uid)}
-        row={row}
         steps={steps}
         staticFrame={staticFrame}
       />
