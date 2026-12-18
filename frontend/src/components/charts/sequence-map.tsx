@@ -508,9 +508,9 @@ function SequencePicker({
         }
       }}
     >
-      {/* The centered panel expands over the pitch without moving the replay. */}
+      {/* Keep the replay picker above the pitch and below the chart header menu. */}
       <div className={cn(
-        "absolute top-0 left-1/2 z-30 -translate-x-1/2 overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+        "absolute top-0 left-1/2 z-20 -translate-x-1/2 overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
         open
           ? "w-[min(100%,24rem)] rounded-xl border-foreground shadow-[0_10px_24px_-6px_rgba(10,10,10,0.14)] ring-1 ring-foreground"
           : "w-[min(100%,19rem)] rounded-lg border-border",
