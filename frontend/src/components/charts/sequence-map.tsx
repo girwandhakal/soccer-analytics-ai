@@ -1,6 +1,6 @@
 "use client";
 
-import { Pause, Play, Users } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Pause, Play, StepBack, StepForward } from "lucide-react";
 import { type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { TooltipIconButton } from "@/components/tooltip-icon-button";
 import { findSimilarSequences, type DatasetSpec, type JsonScalar, type SequenceSearchResponse } from "@/lib/api";
@@ -14,6 +14,7 @@ const CARRY_COLOR = "#b45309";
 const SHOT_COLOR = "#e11d48";
 const OPPONENT_COLOR = "#334155";
 const KEEPER_COLOR = "#6d28d9";
+const RECENT_STEPS = 6;
 const REPLAY_CONTROL =
   "rounded-md border border-border bg-card px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 disabled:opacity-45";
 
@@ -33,7 +34,7 @@ function clock(row: SequenceRow) {
 }
 
 function eventName(row: SequenceRow) {
-  return String(row.type_name ?? "Event");
+  return row.type_name === "Shot" && row.outcome_name === "Goal" ? "Goal" : String(row.type_name ?? "Event");
 }
 
 function readFrame(value: JsonScalar | undefined): FramePlayer[] {
@@ -51,18 +52,21 @@ function SequencePitch({
   activeIndex,
   frame,
   focusHalf,
+  fullTrail,
   staticFrame,
 }: {
   steps: SequenceRow[];
   activeIndex: number;
   frame: FramePlayer[];
   focusHalf: boolean;
+  fullTrail: boolean;
   staticFrame: boolean;
 }) {
   const passMarkerId = useId();
   const shotMarkerId = useId();
 
   const visibleSteps = steps.slice(0, activeIndex + 1);
+  const firstRecent = Math.max(0, activeIndex - RECENT_STEPS + 1);
 
   return (
     <SoccerPitch
@@ -93,7 +97,7 @@ function SequencePitch({
         const endY = num(event.end_y);
 
         return (
-          <g key={String(event.event_id ?? event.step_index)} opacity={active || staticFrame ? 1 : 0.4}>
+          <g key={String(event.event_id ?? event.step_index)} opacity={active || staticFrame ? 1 : index >= firstRecent ? 0.65 : fullTrail ? 0.32 : 0.13}>
             <line
               x1={x} y1={y} x2={endX} y2={endY}
               stroke={color}
@@ -127,16 +131,21 @@ function SequencePitch({
         const y = num(event.y);
         const isShot = event.type_name === "Shot";
         const active = index === activeIndex;
+        if (!fullTrail && !staticFrame && index < firstRecent) return null;
         const color = stepColor(event.type_name);
         const radius = isShot ? Math.max(1.8, 1.5 + 2.2 * Math.sqrt(Math.max(0, num(event.xg)))) : active ? 1.85 : 1.45;
 
         return (
           <g
             key={String(event.event_id ?? event.step_index)}
-            opacity={active || staticFrame ? 1 : 0.5}
+            opacity={active || staticFrame ? 1 : 0.65}
           >
             {active && <circle cx={x} cy={y} r={radius + 1.15} fill="none" stroke={color} strokeWidth={0.55} />}
-            <circle cx={x} cy={y} r={radius} fill={color} stroke="white" strokeWidth={0.45} />
+            {event.type_name === "Dribble" ? (
+              <rect x={x - 1} y={y - 1} width={2} height={2} transform={`rotate(45 ${x} ${y})`} fill={color} stroke="white" strokeWidth={0.45} />
+            ) : (
+              <circle cx={x} cy={y} r={radius} fill={color} stroke="white" strokeWidth={0.45} />
+            )}
           </g>
         );
       })}
@@ -203,18 +212,22 @@ function ReplayScrubber({
           className="pointer-events-none absolute inset-x-2 top-1/2 h-1 -translate-y-1/2 rounded-full bg-muted-foreground/30 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-8 peer-focus-visible:outline-teal-700"
         >
           <span className="absolute inset-y-0 left-0 rounded-full bg-teal-700" style={{ width: `${progress}%` }} />
-          {steps.map((event, eventIndex) => (
-            <span
-              key={String(event.event_id ?? event.step_index)}
-              className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card ${
-                eventIndex === index ? "z-10 size-3.5 ring-2 ring-teal-700" : "size-2.5"
-              }`}
-              style={{
-                left: `${last > 0 ? (eventIndex / last) * 100 : 0}%`,
-                backgroundColor: stepColor(event.type_name),
-              }}
-            />
-          ))}
+          {steps.map((event, eventIndex) => {
+            if (eventIndex !== 0 && eventIndex !== last && event.type_name !== "Shot") return null;
+            return (
+              <span
+                key={String(event.event_id ?? event.step_index)}
+                className={`absolute top-1/2 size-2 -translate-x-1/2 -translate-y-1/2 border border-card ${
+                  event.type_name === "Shot" ? "rotate-45 bg-rose-600" : "rounded-full bg-muted-foreground"
+                }`}
+                style={{ left: `${last > 0 ? (eventIndex / last) * 100 : 0}%` }}
+              />
+            );
+          })}
+          <span
+            className="absolute top-1/2 z-10 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-card bg-teal-700 ring-1 ring-teal-700"
+            style={{ left: `${progress}%` }}
+          />
         </div>
         <span
           aria-hidden="true"
@@ -231,15 +244,18 @@ function ReplayScrubber({
 }
 
 function SequenceReplay({
+  row,
   steps,
   staticFrame,
 }: {
+  row: SequenceRow;
   steps: SequenceRow[];
   staticFrame: boolean;
 }) {
   const [step, setStep] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [freeze, setFreeze] = useState(false);
+  const [fullTrail, setFullTrail] = useState(false);
 
   const last = steps.length - 1;
   const activeIndex = staticFrame ? last : Math.min(step, last);
@@ -262,7 +278,8 @@ function SequenceReplay({
   }
 
   const frame = freeze ? availableFrame : [];
-  const hasAnyFrame = steps.some((s) => readFrame(s.freeze_frame_json).length > 0);
+  const hasAnyFrame = steps.some((event) => readFrame(event.freeze_frame_json).length > 0);
+  const goal = steps.find((event) => eventName(event) === "Goal" && event.is_possession_team !== false);
   // Keep framing constant across all steps and any available 360° frames in the sequence.
   const focusHalf =
     steps.some((event) => event.x != null) &&
@@ -273,7 +290,7 @@ function SequenceReplay({
         readFrame(event.freeze_frame_json).every(({ location }) => location[0] >= 54),
     );
   const pitch = (
-    <SequencePitch steps={steps} activeIndex={activeIndex} frame={frame} focusHalf={focusHalf} staticFrame={staticFrame} />
+    <SequencePitch steps={steps} activeIndex={activeIndex} frame={frame} focusHalf={focusHalf} fullTrail={fullTrail} staticFrame={staticFrame} />
   );
   if (staticFrame) return pitch;
   if (!active) return <p className="py-4 text-sm text-muted-foreground">No events in this possession.</p>;
@@ -284,29 +301,48 @@ function SequenceReplay({
     <>
       <div className={`mx-auto w-full ${focusHalf ? "max-w-80" : "max-w-xl"}`}>
         {pitch}
-        {hasAnyFrame && (
-          <div
-            aria-hidden={frame.length === 0}
-            className={`mt-2.5 flex min-h-5 flex-wrap justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground ${frame.length === 0 ? "invisible" : ""}`}
-          >
-            {[
-              ["Teammate", PASS_COLOR],
-              ["Opponent", OPPONENT_COLOR],
-              ["Keeper", KEEPER_COLOR],
-            ].map(([label, color]) => (
-              <span key={label} className="inline-flex items-center gap-1.5">
-                <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
-                {label}
-              </span>
-            ))}
+        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground" aria-label="Pitch legend">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 border-t-2 border-teal-700" aria-hidden="true" /> Pass
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 border-t-2 border-dashed border-amber-700" aria-hidden="true" /> Carry
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rotate-45 bg-amber-700" aria-hidden="true" /> Dribble
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-2 rounded-full bg-rose-600" aria-hidden="true" /> Shot
+            </span>
           </div>
-        )}
-        <div className="mt-2 flex min-w-0 items-center gap-3 sm:gap-4">
+          {last >= RECENT_STEPS && (
+            <button
+              type="button"
+              className={REPLAY_CONTROL + " aria-pressed:border-teal-700 aria-pressed:text-teal-800"}
+              aria-pressed={fullTrail}
+              onClick={() => setFullTrail(!fullTrail)}
+            >
+              Full trail
+            </button>
+          )}
+        </div>
+
+        <div className="mt-1 flex min-w-0 items-center gap-1 sm:gap-2">
+          <TooltipIconButton
+            type="button"
+            tooltip="Previous event"
+            className="size-8 shrink-0"
+            disabled={activeIndex === 0}
+            onClick={() => goTo(activeIndex - 1)}
+          >
+            <StepBack aria-hidden="true" className="size-4" />
+          </TooltipIconButton>
           <TooltipIconButton
             type="button"
             tooltip={playing ? "Pause" : "Play"}
             side="top"
-            className="size-11 rounded-full bg-teal-800 text-white hover:bg-teal-900 hover:text-white focus-visible:ring-teal-700"
+            className="size-9 shrink-0 rounded-full bg-teal-800 text-white hover:bg-teal-900 hover:text-white focus-visible:ring-teal-700"
             disabled={last <= 0}
             onClick={() => {
               if (!playing && activeIndex === last) setStep(0);
@@ -315,31 +351,63 @@ function SequenceReplay({
           >
             <PlaybackIcon aria-hidden="true" className="size-4 fill-current" />
           </TooltipIconButton>
+          <TooltipIconButton
+            type="button"
+            tooltip="Next event"
+            className="size-8 shrink-0"
+            disabled={activeIndex === last}
+            onClick={() => goTo(activeIndex + 1)}
+          >
+            <StepForward aria-hidden="true" className="size-4" />
+          </TooltipIconButton>
           <ReplayScrubber steps={steps} index={activeIndex} onSeek={goTo} />
-          {hasAnyFrame && (
-            <TooltipIconButton
-              type="button"
-              tooltip={freeze ? "Hide other players" : "Show other players"}
-              side="top"
-              aria-pressed={freeze}
-              disabled={availableFrame.length === 0}
-              className="size-9 shrink-0 rounded-full border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-teal-700 aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900 disabled:opacity-40"
-              onClick={() => setFreeze(!freeze)}
-            >
-              <Users aria-hidden="true" className="size-4" />
-            </TooltipIconButton>
-          )}
         </div>
 
-        <div className="mt-2 flex items-center gap-3 border-t border-border pt-3 sm:gap-4">
-          <span className="w-11 shrink-0 text-center text-xs font-medium text-muted-foreground tabular-nums">
-            {clock(active)}
-          </span>
-          <p className="min-w-0 flex-1 truncate text-sm text-foreground">
-            <strong className="font-semibold">{eventName(active)}</strong>
-            {active.player_name && <span className="ml-2 text-muted-foreground">{active.player_name}</span>}
-          </p>
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2 border-t border-border pt-2">
+          <div className="min-w-0">
+            <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+              <span className="text-xs text-muted-foreground tabular-nums">{clock(active)}</span>
+              <strong className={eventName(active) === "Goal" ? "font-semibold text-rose-700" : "font-semibold"}>{eventName(active)}</strong>
+              {active.player_name && <span className="text-muted-foreground">{active.player_name}</span>}
+            </p>
+            <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+              <span>{row.match_label}</span>
+              {goal && active !== goal && (
+                <button type="button" className="font-medium text-rose-700 underline-offset-2 hover:underline focus-visible:underline" onClick={() => goTo(steps.indexOf(goal))}>
+                  Goal {goal.player_name} {clock(goal)}
+                </button>
+              )}
+            </p>
+          </div>
+          {hasAnyFrame && (
+            <button
+              type="button"
+              className={REPLAY_CONTROL + " shrink-0 aria-pressed:border-teal-700 aria-pressed:text-teal-800"}
+              aria-pressed={freeze}
+              aria-label={availableFrame.length ? "360° frame" : "360° frame unavailable at this event"}
+              disabled={!availableFrame.length && !freeze}
+              onClick={() => setFreeze(!freeze)}
+            >
+              {availableFrame.length || freeze ? "360° frame" : "No 360° frame"}
+            </button>
+          )}
         </div>
+        {freeze && (
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {frame.length ? (
+              [
+                ["Teammate", PASS_COLOR],
+                ["Opponent", OPPONENT_COLOR],
+                ["Keeper", KEEPER_COLOR],
+              ].map(([label, color]) => (
+                <span key={label} className="inline-flex items-center gap-1.5">
+                  <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
+                  {label}
+                </span>
+              ))
+            ) : "No 360° frame at this event"}
+          </div>
+        )}
       </div>
     </>
   );
@@ -401,6 +469,60 @@ export function SimilarPlays({ referenceId, dataset }: { referenceId: string; da
   );
 }
 
+function rankingValue(row: SequenceRow, scopeNote: string): string {
+  if (scopeNote.startsWith("Ordered by shortest duration.") || scopeNote.startsWith("Ordered by longest duration.")) {
+    return num(row.duration_sec).toLocaleString(undefined, { maximumFractionDigits: 1 }) + " sec";
+  }
+  if (scopeNote.startsWith("Ordered by highest xG.")) return num(row.max_xg).toFixed(2) + " xG";
+  const passes = num(row.pass_count);
+  return passes === 1 ? "1 pass" : passes + " passes";
+}
+
+function SequencePicker({
+  rows,
+  selectedIndex,
+  scopeNote,
+  onSelect,
+}: {
+  rows: SequenceRow[];
+  selectedIndex: number;
+  scopeNote: string;
+  onSelect: (index: number) => void;
+}) {
+  const metric = rankingValue(rows[selectedIndex], scopeNote);
+  if (rows.length === 1) return <p className="mb-2 text-sm font-semibold tabular-nums">{metric}</p>;
+
+  return (
+    <div role="group" aria-label="Ranked possessions" className="mb-2 inline-flex max-w-full items-center rounded-lg border border-border bg-card">
+      <TooltipIconButton type="button" tooltip="Previous possession" className="size-8 shrink-0"
+        onClick={() => onSelect(selectedIndex - 1)} disabled={selectedIndex === 0}>
+        <ChevronLeft className="size-4" aria-hidden="true" />
+      </TooltipIconButton>
+      <label className="relative flex min-h-8 min-w-0 items-center gap-3 rounded-md px-2 text-sm tabular-nums hover:bg-secondary focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-teal-700">
+        <span aria-hidden="true" className="shrink-0 text-xs text-muted-foreground">{selectedIndex + 1} of {rows.length}</span>
+        <span aria-hidden="true" className="truncate font-semibold">{metric}</span>
+        <ChevronDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        <select
+          aria-label="Choose possession"
+          value={selectedIndex}
+          onChange={(event) => onSelect(Number(event.currentTarget.value))}
+          className="absolute inset-0 size-full cursor-pointer opacity-0"
+        >
+          {rows.map((item, index) => (
+            <option key={String(item.possession_uid)} value={index}>
+              {index + 1}. {item.match_label}, {rankingValue(item, scopeNote)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <TooltipIconButton type="button" tooltip="Next possession" className="size-8 shrink-0"
+        onClick={() => onSelect(selectedIndex + 1)} disabled={selectedIndex === rows.length - 1}>
+        <ChevronRight className="size-4" aria-hidden="true" />
+      </TooltipIconButton>
+    </div>
+  );
+}
+
 export function SequenceMapLayer({
   dataset,
   events,
@@ -412,7 +534,8 @@ export function SequenceMapLayer({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const ranked = [...dataset.rows].sort((a, b) => num(a.rank) - num(b.rank));
-  const row = ranked.find((item) => item.possession_uid === selected) ?? ranked[0];
+  const selectedIndex = staticFrame ? 0 : Math.max(0, ranked.findIndex((item) => item.possession_uid === selected));
+  const row = ranked[selectedIndex];
   if (!events || !row) {
     return staticFrame ? (
       <SoccerPitch mode="full" />
@@ -423,40 +546,19 @@ export function SequenceMapLayer({
   const steps = events.rows
     .filter((step) => step.possession_uid === row.possession_uid)
     .sort((a, b) => num(a.step_index) - num(b.step_index));
-  const scopeNote = dataset.provenance.scope_note ?? "";
-  const fallback = scopeNote.includes("(fts_fallback)");
-  const metricSorted = scopeNote.startsWith("Ordered by ");
-
   return (
     <div>
-      {!staticFrame && ranked.length > 1 && (
-        <div role="group" aria-label="Ranked possessions" className="mb-2 flex gap-1.5 overflow-x-auto p-1">
-          {ranked.map((item) => {
-            const uid = String(item.possession_uid);
-            // RRF peaks at 1 / 61 when a play leads both ranked lists.
-            const score = fallback ? num(item.similarity_score) : num(item.similarity_score) * 61;
-            const percent = Math.min(100, Math.round(score * 100));
-            return (
-              <button
-                type="button"
-                key={uid}
-                onClick={() => setSelected(uid)}
-                aria-pressed={row === item}
-                title={String(item.match_label)}
-                className={
-                  REPLAY_CONTROL +
-                  " shrink-0 whitespace-nowrap rounded-full tabular-nums aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900"
-                }
-              >
-                #{item.rank} {clock(item)}
-                {!metricSorted && ` (${percent}%${fallback ? " keyword" : ""})`}
-              </button>
-            );
-          })}
-        </div>
+      {!staticFrame && (
+        <SequencePicker
+          rows={ranked}
+          selectedIndex={selectedIndex}
+          scopeNote={dataset.provenance.scope_note ?? ""}
+          onSelect={(index) => setSelected(String(ranked[index].possession_uid))}
+        />
       )}
       <SequenceReplay
         key={String(row.possession_uid)}
+        row={row}
         steps={steps}
         staticFrame={staticFrame}
       />
