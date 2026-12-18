@@ -275,7 +275,6 @@ function SequenceReplay({
 
   const frame = freeze ? availableFrame : [];
   const hasAnyFrame = steps.some((event) => readFrame(event.freeze_frame_json).length > 0);
-  const goal = steps.find((event) => eventName(event) === "Goal" && event.is_possession_team !== false);
   // Keep framing constant across all steps and any available 360° frames in the sequence.
   const focusHalf =
     steps.some((event) => event.x != null) &&
@@ -348,7 +347,7 @@ function SequenceReplay({
           {hasAnyFrame && (
             <TooltipIconButton
               type="button"
-              tooltip={freeze ? "Hide 360° frame" : availableFrame.length ? "Show 360° frame" : "No 360° frame at this event"}
+              tooltip={freeze ? "Hide 360° frame" : "Show 360° frame"}
               side="top"
               className="size-9 shrink-0 rounded-full border border-border bg-card text-muted-foreground hover:bg-secondary hover:text-foreground aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900 disabled:opacity-40"
               aria-pressed={freeze}
@@ -366,26 +365,19 @@ function SequenceReplay({
             <strong className={eventName(active) === "Goal" ? "font-semibold text-rose-700" : "font-semibold"}>{eventName(active)}</strong>
             {active.player_name && <span className="text-muted-foreground">{active.player_name}</span>}
           </p>
-          {goal && active !== goal && (
-            <button type="button" className="mt-0.5 text-xs font-medium text-rose-700 underline-offset-2 hover:underline focus-visible:underline" onClick={() => goTo(steps.indexOf(goal))}>
-              Goal {goal.player_name} {clock(goal)}
-            </button>
-          )}
         </div>
-        {freeze && (
+        {frame.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {frame.length ? (
-              [
-                ["Teammate", PASS_COLOR],
-                ["Opponent", OPPONENT_COLOR],
-                ["Keeper", KEEPER_COLOR],
-              ].map(([label, color]) => (
-                <span key={label} className="inline-flex items-center gap-1.5">
-                  <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
-                  {label}
-                </span>
-              ))
-            ) : "No 360° frame at this event"}
+            {[
+              ["Teammate", PASS_COLOR],
+              ["Opponent", OPPONENT_COLOR],
+              ["Keeper", KEEPER_COLOR],
+            ].map(([label, color]) => (
+              <span key={label} className="inline-flex items-center gap-1.5">
+                <span className="size-2 rounded-full" style={{ backgroundColor: color }} />
+                {label}
+              </span>
+            ))}
           </div>
         )}
       </div>
