@@ -9,12 +9,12 @@ import {
   type LayoutItem,
 } from "react-grid-layout";
 import {
-  CircleDot,
   LayoutDashboard,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
 } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import { HoldToDeleteButton } from "@/components/hold-to-delete-button";
 import { ChartSkeleton } from "@/components/charts/chart-card";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
@@ -417,10 +417,7 @@ export function DashboardView({
             className="group flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm"
           >
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground motion-safe:transition-transform motion-safe:duration-200 group-hover:motion-safe:scale-105">
-              <CircleDot
-                aria-hidden="true"
-                className="size-4 motion-safe:transition-transform motion-safe:duration-300 group-hover:motion-safe:rotate-45"
-              />
+              <BrandMark className="size-4.5" />
             </span>
             <span className={cn("whitespace-nowrap", !sidebarOpen && "sr-only")}>
               World Cup <span className="font-normal text-muted-foreground">2022</span>

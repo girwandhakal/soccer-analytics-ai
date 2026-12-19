@@ -10,11 +10,11 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import {
-  CircleDot,
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
 } from "lucide-react";
+import { BrandMark } from "@/components/brand-mark";
 import { HoldToDeleteButton } from "@/components/hold-to-delete-button";
 import { Thread } from "@/components/thread.aui";
 import { ChartRenderer } from "@/components/charts/chart-renderer";
@@ -412,7 +412,7 @@ export function AnalystChat() {
         <div className="pointer-events-auto flex h-14 items-center justify-between gap-2 px-3">
           <div className="flex shrink-0 items-center gap-2.5 text-xs font-semibold tracking-tight text-foreground sm:text-sm">
             <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <CircleDot aria-hidden="true" className="size-4" />
+              <BrandMark className="size-4.5" />
             </span>
             <span className={cn("whitespace-nowrap", !sidebarOpen && "sr-only")}>
               World Cup <span className="font-normal text-muted-foreground">2022</span>
