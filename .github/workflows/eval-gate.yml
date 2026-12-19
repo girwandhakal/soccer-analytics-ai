@@ -1,0 +1,160 @@
+name: Tactical Retrieval Eval Gate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'services/tactical_encoder/**'
+      - 'backend/tools/search_sequences.py'
+      - 'backend/services/inference_gateway.py'
+      - 'data/ingestion/build_sequences.py'
+      - 'data/migrations/008_*'
+      - 'data/artifacts/**'
+      - 'evaluation/tactical_search/**'
+      - 'tests/test_eval_runner.py'
+      - '.github/workflows/eval-gate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'services/tactical_encoder/**'
+      - 'backend/tools/search_sequences.py'
+      - 'backend/services/inference_gateway.py'
+      - 'data/ingestion/build_sequences.py'
+      - 'data/migrations/008_*'
+      - 'data/artifacts/**'
+      - 'evaluation/tactical_search/**'
+      - 'tests/test_eval_runner.py'
+      - '.github/workflows/eval-gate.yml'
+  schedule:
+    # Nightly full 42-case check at 07:00 UTC.
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  eval-pr-golden:
+    name: PR synthetic golden retrieval gate
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.action != 'labeled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: soccer
+          POSTGRES_PASSWORD: soccer_ci_password
+          POSTGRES_DB: soccer_analytics
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U soccer -d soccer_analytics"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+      valkey:
+        image: valkey/valkey:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "valkey-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://soccer:soccer_ci_password@127.0.0.1:5432/soccer_analytics
+      VALKEY_URL: redis://127.0.0.1:6379/0
+      BENTOML_ENCODER_URL: http://127.0.0.1:3001
+      BENTOML_TIMEOUT_MS: '5000'
+      TACTICAL_EMBED_MODEL_VERSION: bge-small-en-v1.5-onnx-v1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build tactical-encoder image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/tactical_encoder
+          load: true
+          tags: tactical-encoder:ci
+          cache-from: type=gha,scope=tactical-encoder
+          cache-to: type=gha,mode=max,scope=tactical-encoder
+      - name: Start tactical-encoder and wait for /readyz
+        run: |
+          docker run -d --name tactical-encoder-eval \
+            -p 127.0.0.1:3001:3001 \
+            -e TACTICAL_EMBED_MODEL_VERSION="$TACTICAL_EMBED_MODEL_VERSION" \
+            tactical-encoder:ci
+          for i in $(seq 1 45); do
+            if curl -sf "$BENTOML_ENCODER_URL/readyz" > /dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::tactical-encoder failed to become ready within 90s"
+          docker logs tactical-encoder-eval
+          exit 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Apply migrations and load synthetic PR fixtures
+        run: |
+          python -m data.ingestion.migrate
+          python -m evaluation.tactical_search.load_pr_fixtures \
+            --encoder-url "$BENTOML_ENCODER_URL" \
+            --model-version "$TACTICAL_EMBED_MODEL_VERSION"
+      - name: Run PR golden retrieval evaluation
+        run: |
+          python -m evaluation.tactical_search.run_eval \
+            --golden evaluation/tactical_search/pr_golden_queries.json \
+            --output-json eval-pr.json \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            --summary-label "PR Synthetic"
+      - name: Upload eval-pr.json artifact
+        if: always() && hashFiles('eval-pr.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-pr-report
+          path: eval-pr.json
+          retention-days: 14
+      - name: Collect encoder logs on failure
+        if: failure()
+        run: docker logs tactical-encoder-eval || true
+      - name: Stop encoder container
+        if: always()
+        run: docker rm -f tactical-encoder-eval || true
+
+  eval-full-golden:
+    name: Full 42-case World Cup retrieval gate
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-full-eval'))
+    # Self-hosted runner must have the local Compose pgvector DB populated with World Cup 2022 embeddings.
+    runs-on: [self-hosted, soccer-world-cup]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run full 42-case golden evaluation
+        run: |
+          python -m evaluation.tactical_search.run_eval \
+            --golden evaluation/tactical_search/golden_queries.json \
+            --output-json eval-full.json \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            --summary-label "Full World Cup"
+      - name: Upload eval-full.json artifact
+        if: always() && hashFiles('eval-full.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-full-report
+          path: eval-full.json
+          retention-days: 30

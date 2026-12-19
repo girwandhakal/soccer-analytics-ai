@@ -203,6 +203,7 @@ def test_embedding_reuse_keeps_request_order_and_encodes_only_misses():
     np.testing.assert_array_equal(text_vectors_for_batch(Connection(), rows, embed, MODEL_VERSION), vectors)
 
 
+@pytest.mark.integration
 def test_migration_and_world_cup_backfill_are_idempotent(tmp_path):
     dsn = os.getenv("TACTICAL_TEST_DSN")
     if not dsn:
@@ -267,6 +268,7 @@ def test_migration_and_world_cup_backfill_are_idempotent(tmp_path):
         assert artifact.read_bytes() == first_scaler
 
 
+@pytest.mark.encoder
 def test_onnx_reference_parity():
     directory = os.getenv("TACTICAL_TEST_ONNX_DIR")
     if not directory:
@@ -293,6 +295,7 @@ def test_onnx_reference_parity():
     np.testing.assert_allclose(actual[0], normalize_embeddings(encoder.encode(texts[:1]))[0], atol=1e-6)
 
 
+@pytest.mark.encoder
 def test_live_encoder_contract():
     url = os.getenv("TACTICAL_TEST_ENCODER_URL")
     if not url:

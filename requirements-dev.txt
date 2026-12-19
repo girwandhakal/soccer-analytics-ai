@@ -1,0 +1,15 @@
+# Backend, ingestion, evaluation, and test dependencies for local dev and CI.
+# Container serving dependencies live in services/tactical_encoder/requirements.txt.
+fastapi==0.166.0
+httpx==0.29.0
+langchain-core==1.9.2
+langchain-openai==1.8.8
+langgraph==1.3.0
+numpy==2.5.5
+prometheus-client==0.26.0
+psycopg[binary]==3.3.9
+pydantic==2.14.4
+pytest==9.2.0
+redis==8.2.1
+scikit-learn==1.9.1
+sqlglot==30.39.0

@@ -3,6 +3,7 @@
 import unittest
 
 import psycopg
+import pytest
 
 from data.ingestion.db import resolve_dsn
 from data.ingestion.load_core import (
@@ -314,6 +315,7 @@ class TestCoreNormalization(unittest.TestCase):
             validate_core_dataset(dataset_orphan)
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_populated_core_db(), "Populated core PostgreSQL tables not available")
 class TestCorePostgresParity(unittest.TestCase):
     def test_migrations_are_idempotent(self) -> None:

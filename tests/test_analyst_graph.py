@@ -7,6 +7,7 @@ import unittest
 from uuid import uuid4
 
 import psycopg
+import pytest
 
 from backend.agents.cli import run_turn
 from backend.agents.cost import estimate_cost_usd
@@ -66,6 +67,7 @@ class TestEntityResolver(unittest.TestCase):
             5463,
         )
 
+    @pytest.mark.integration
     @unittest.skipUnless(_has_ai_schema(), "Populated PostgreSQL analytics tables not available")
     def test_live_entity_resolution(self) -> None:
         messi = resolve_entity("Messi", "player")
@@ -80,6 +82,7 @@ class TestEntityResolver(unittest.TestCase):
         self.assertEqual(morocco.status, "resolved")
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_ai_schema(), "PostgreSQL ai schema not available")
 class TestAnalystGraph(unittest.TestCase):
     def setUp(self) -> None:

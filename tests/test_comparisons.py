@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import psycopg
 from psycopg.rows import dict_row
+import pytest
 
 from backend.api.comparisons import METRICS, _dataset, _facts_sql, run_comparison
 from backend.api.dashboards import _fetch_dashboard_detail, add_widget
@@ -96,6 +97,7 @@ class TestComparisons(unittest.TestCase):
         self.assertEqual(result.charts[0].benchmark_values, [50] * len(METRICS))
         self.assertEqual(conn.execute.call_args_list[0].args[1]["stage"], "knockout")
 
+    @pytest.mark.integration
     def test_knockout_rates_match_independent_database_totals(self) -> None:
         try:
             conn = psycopg.connect(resolve_dsn(), connect_timeout=2)
@@ -116,6 +118,7 @@ class TestComparisons(unittest.TestCase):
         self.assertAlmostEqual(result.deltas[0].value_a, rows[0][1])
         self.assertAlmostEqual(result.deltas[0].value_b, rows[1][1])
 
+    @pytest.mark.integration
     def test_dual_shot_map_dashboard_round_trip(self) -> None:
         try:
             conn = psycopg.connect(resolve_dsn(), row_factory=dict_row, connect_timeout=2)

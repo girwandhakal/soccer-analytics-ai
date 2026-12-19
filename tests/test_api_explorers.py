@@ -4,6 +4,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 import psycopg
+import pytest
 
 from backend.api.main import create_app
 from data.ingestion.db import resolve_dsn
@@ -18,6 +19,7 @@ def _has_analytics_data() -> bool:
         return False
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_analytics_data(), "Populated PostgreSQL analytics schema not available")
 class TestApiExplorers(unittest.TestCase):
     @classmethod

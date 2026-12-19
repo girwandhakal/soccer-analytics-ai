@@ -5,6 +5,7 @@ import unittest
 
 from fastapi.testclient import TestClient
 import psycopg
+import pytest
 
 from backend.api.main import create_app
 from data.ingestion.db import resolve_dsn
@@ -44,6 +45,7 @@ def _sample_widget_payload(title: str = "Top Goal Scorers") -> dict:
     }
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_db(), "PostgreSQL not available")
 class TestApiDashboards(unittest.TestCase):
     @classmethod

@@ -5,6 +5,8 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+
+import pytest
 from unittest.mock import MagicMock, patch
 
 from data.ingestion.db import resolve_dsn
@@ -111,6 +113,7 @@ class TestDiscoverSnapshot(unittest.TestCase):
             with self.assertRaises(FileNotFoundError):
                 discover_snapshot(root)
 
+    @pytest.mark.integration
     @unittest.skipUnless(
         (DEFAULT_SOURCE_DIR / "manifest.json").is_file(),
         "Local World Cup 2022 raw snapshot not present",
