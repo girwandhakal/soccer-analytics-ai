@@ -3,6 +3,7 @@
 import unittest
 
 import psycopg
+import pytest
 
 from data.ingestion.build_analytics import (
     build_analytics,
@@ -55,6 +56,7 @@ class TestAnalyticsHelpers(unittest.TestCase):
         self.assertIsNone(compute_per90(3, 0.0))
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_populated_analytics_db(), "Populated analytics tables not available")
 class TestAnalyticsPostgresParity(unittest.TestCase):
     def test_team_match_and_team_stats_parity(self) -> None:

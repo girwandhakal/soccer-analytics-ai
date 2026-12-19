@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-19 00:57-06:00 — CI workflows and two-tier tactical retrieval eval gate (Closes #44)
+
+- Added `.github/workflows/ci.yml` with path-filtered jobs and a single `ci-gate` status aggregator covering backend unit tests (`pytest -m "not integration and not encoder and not eval"`), PostgreSQL + `pgvector/pgvector:pg18` migration idempotency and `analyst_readonly` isolation checks, `frontend/` lint/type-check/build, and `services/tactical_encoder` Docker build + live HTTP smoke checks (`/healthz`, `/readyz`, `/metrics`, and `test_live_encoder_contract`).
+- Added pinned backend/test dependencies in `requirements-dev.txt`, strict pytest markers in `pyproject.toml`, and class/method-level `integration` and `encoder` markers across 10 test files so 65 pure unit tests run on every PR without external databases or raw StatsBomb data.
+- Added `.github/workflows/eval-gate.yml` with a two-tier evaluation gate: a synthetic 10-possession PR fixture (`pr_golden_fixtures.json`, `pr_golden_queries.json`, `load_pr_fixtures.py`) reusing `http_embedder` and `validate_vectors` against live `pgvector` + `tactical-encoder`, and a full 42-case World Cup gate targeting `[self-hosted, soccer-world-cup]` runners. Extended `run_eval.py` with `--output-json`, `--summary-md`, and threshold flags, backed by `tests/test_eval_runner.py`.
+
 ## 2026-12-18 01:54-06:00 — Tactical possession search and replay (Closes #38)
 
 - Added tactical search and **Find Similar Plays** to help analysts find World Cup possessions by playing pattern, match context, or similarity to a selected play. Results can be pinned to dashboards and exported to PDF.

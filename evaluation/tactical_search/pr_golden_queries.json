@@ -1,0 +1,80 @@
+[
+  {
+    "id": "pr_final_counter_goal",
+    "category": "iconic_moment",
+    "query": "Alpha FC counter-attack through ball goal in the Final",
+    "filters": {"team_id": 9001, "stage_name": "Final", "ended_in_goal": true},
+    "expected_team_name": "Alpha FC",
+    "expected_possession_uids": ["990001_10"]
+  },
+  {
+    "id": "pr_corner_header_goal",
+    "category": "tactical_pattern",
+    "query": "corner kick aerial header goal into crowded penalty area",
+    "filters": {"team_id": 9002, "stage_name": "Final", "ended_in_goal": true, "play_pattern": "From Corner"},
+    "expected_team_name": "Beta United",
+    "expected_possession_uids": ["990001_42"]
+  },
+  {
+    "id": "pr_cutback_group_goal",
+    "category": "filtered_query",
+    "query": "Alpha FC cut-back low cross from right byline ending in goal",
+    "filters": {"team_id": 9001, "stage_name": "Group Stage", "ended_in_goal": true},
+    "expected_team_name": "Alpha FC",
+    "expected_possession_uids": ["990003_49"]
+  },
+  {
+    "id": "pr_high_press_turnover_goal",
+    "category": "tactical_pattern",
+    "query": "high press turnover immediate shot after interception goal",
+    "filters": {"stage_name": "Knockout", "ended_in_goal": true},
+    "expected_possession_uids": ["990002_14"]
+  },
+  {
+    "id": "pr_long_diagonal_switch",
+    "category": "tactical_pattern",
+    "query": "long diagonal switch from goalkeeper goal kick under pressure",
+    "filters": {"ended_in_shot": true},
+    "expected_possession_uids": ["990003_71"]
+  },
+  {
+    "id": "pr_patient_buildup_no_shot",
+    "category": "filtered_query",
+    "query": "slow patient build-up sideways against compact low block without a shot",
+    "filters": {"team_id": 9001, "stage_name": "Group Stage"},
+    "expected_team_name": "Alpha FC",
+    "expected_possession_uids": ["990003_22"]
+  },
+  {
+    "id": "pr_knockout_free_kick_shot",
+    "category": "filtered_query",
+    "query": "indirect free kick diagonal switch into box",
+    "filters": {"stage_name": "Knockout", "play_pattern": "From Free Kick", "ended_in_shot": true},
+    "expected_possession_uids": ["990002_80"]
+  },
+  {
+    "id": "pr_throw_in_group_goal",
+    "category": "filtered_query",
+    "query": "quick throw in combination play into the box goal",
+    "filters": {"team_id": 9001, "stage_name": "Group Stage", "play_pattern": "From Throw In", "ended_in_goal": true},
+    "expected_team_name": "Alpha FC",
+    "expected_possession_uids": ["990003_93"]
+  },
+  {
+    "id": "pr_similar_counter_attack",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "990001_10",
+    "filters": {"ended_in_goal": true},
+    "expected_possession_uids": ["990002_55"]
+  },
+  {
+    "id": "pr_similar_cutback",
+    "category": "query_by_example",
+    "kind": "similar",
+    "reference_possession_uid": "990001_68",
+    "filters": {"team_id": 9001},
+    "expected_team_name": "Alpha FC",
+    "expected_possession_uids": ["990003_49"]
+  }
+]

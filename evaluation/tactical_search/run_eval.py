@@ -96,7 +96,15 @@ def _run_case(case: dict[str, Any], dsn: str, gateway: Any, top_k: int) -> tuple
     return response.datasets[0].rows, elapsed_ms
 
 
-def evaluate(golden_path: Path = DEFAULT_GOLDEN_PATH, dsn: str | None = None, top_k: int = 10) -> dict[str, Any]:
+def evaluate(
+    golden_path: Path = DEFAULT_GOLDEN_PATH,
+    dsn: str | None = None,
+    top_k: int = 10,
+    *,
+    min_recall_at_5: float = MIN_RECALL_AT_5,
+    min_mrr_at_10: float = MIN_MRR_AT_10,
+    min_filter_compliance: float = MIN_FILTER_COMPLIANCE,
+) -> dict[str, Any]:
     cases = json.loads(golden_path.read_text(encoding="utf-8"))
     resolved_dsn = resolve_dsn(dsn)
     gateway = get_inference_gateway()
@@ -148,10 +156,15 @@ def evaluate(golden_path: Path = DEFAULT_GOLDEN_PATH, dsn: str | None = None, to
         "filter_compliance": round(filter_compliance, 4),
         "cold_p95_ms": round(cold_p95, 2),
         "warm_p95_ms": round(warm_p95, 2),
+        "thresholds": {
+            "min_recall_at_5": min_recall_at_5,
+            "min_mrr_at_10": min_mrr_at_10,
+            "min_filter_compliance": min_filter_compliance,
+        },
         "passed": (
-            recall_5 >= MIN_RECALL_AT_5
-            and mrr_10 >= MIN_MRR_AT_10
-            and filter_compliance >= MIN_FILTER_COMPLIANCE
+            recall_5 >= min_recall_at_5
+            and mrr_10 >= min_mrr_at_10
+            and filter_compliance >= min_filter_compliance
         ),
         "failures": [
             {
@@ -169,15 +182,60 @@ def evaluate(golden_path: Path = DEFAULT_GOLDEN_PATH, dsn: str | None = None, to
     }
 
 
+def format_summary_markdown(summary: dict[str, Any], label: str) -> str:
+    thresholds = summary["thresholds"]
+    status = "PASS" if summary["passed"] else "FAIL"
+    lines = [
+        f"### Tactical Retrieval Eval Gate — {label} ({status})",
+        "",
+        "| Metric | Value | Threshold |",
+        "|---|---|---|",
+        f"| Cases | {summary['total_cases']} | — |",
+        f"| Recall@5 | {summary['recall_at_5']:.4f} | >= {thresholds['min_recall_at_5']:.2f} |",
+        f"| MRR@10 | {summary['mrr_at_10']:.4f} | >= {thresholds['min_mrr_at_10']:.2f} |",
+        f"| Filter Compliance | {summary['filter_compliance']:.4f} | >= {thresholds['min_filter_compliance']:.2f} |",
+        f"| Cold p95 (ms) | {summary['cold_p95_ms']:.2f} | — |",
+        f"| Warm p95 (ms) | {summary['warm_p95_ms']:.2f} | — |",
+    ]
+    if summary["failures"]:
+        lines.extend(["", "#### Failures"])
+        for item in summary["failures"]:
+            lines.append(
+                f"- `{item['id']}` ({item['category']}): returned `{item['returned_top5']}`, expected `{item['expected']}`"
+            )
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--golden", type=Path, default=DEFAULT_GOLDEN_PATH)
     parser.add_argument("--dsn", help="Defaults to DATABASE_URL")
     parser.add_argument("--top-k", type=int, default=10)
+    parser.add_argument("--output-json", type=Path, help="Optional path to write the JSON summary report")
+    parser.add_argument("--summary-md", type=Path, help="Optional path to append a Markdown summary table")
+    parser.add_argument("--summary-label", default="World Cup", help="Heading label for --summary-md")
+    parser.add_argument("--min-recall-at-5", type=float, default=MIN_RECALL_AT_5)
+    parser.add_argument("--min-mrr-at-10", type=float, default=MIN_MRR_AT_10)
+    parser.add_argument("--min-filter-compliance", type=float, default=MIN_FILTER_COMPLIANCE)
     args = parser.parse_args(argv)
 
-    summary = evaluate(args.golden, args.dsn, args.top_k)
-    print(json.dumps(summary, indent=2))
+    summary = evaluate(
+        args.golden,
+        args.dsn,
+        args.top_k,
+        min_recall_at_5=args.min_recall_at_5,
+        min_mrr_at_10=args.min_mrr_at_10,
+        min_filter_compliance=args.min_filter_compliance,
+    )
+    rendered = json.dumps(summary, indent=2)
+    if args.output_json is not None:
+        args.output_json.parent.mkdir(parents=True, exist_ok=True)
+        args.output_json.write_text(rendered + "\n", encoding="utf-8")
+    if args.summary_md is not None:
+        args.summary_md.parent.mkdir(parents=True, exist_ok=True)
+        with args.summary_md.open("a", encoding="utf-8") as handle:
+            handle.write(format_summary_markdown(summary, args.summary_label))
+    print(rendered)
     return 0 if summary["passed"] else 1
 
 

@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import psycopg
+import pytest
 
 from backend.agents.graph import SQLCandidate, TurnPlan, build_analyst_graph
 from backend.api.main import create_app
@@ -72,6 +73,7 @@ def _parse_sse(raw_text: str) -> list[tuple[str, dict[str, Any]]]:
     return events
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_turn_api_schema(), "PostgreSQL 006 turn API migration not available")
 class TestApiChatSSE(unittest.TestCase):
     def setUp(self) -> None:

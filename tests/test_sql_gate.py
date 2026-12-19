@@ -3,6 +3,7 @@
 import unittest
 
 import psycopg
+import pytest
 
 from backend.sql.executor import execute_readonly_sql
 from backend.sql.schema_context import build_schema_context
@@ -69,6 +70,7 @@ class TestSQLValidator(unittest.TestCase):
             self.assertIn(relation, ctx)
 
 
+@pytest.mark.integration
 @unittest.skipUnless(_has_analyst_role(), "analyst_readonly PostgreSQL role not available")
 class TestSQLGatePostgres(unittest.TestCase):
     def test_execute_readonly_sql_reads_analytics(self) -> None:
