@@ -1,669 +1,379 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type MouseEvent } from "react";
-import { RotateCcw } from "lucide-react";
-import { SoccerPitch } from "@/components/charts/soccer-pitch";
-import { SquashPillToggle } from "@/components/site-nav";
+import { useEffect, useId, useState } from "react";
+import { ChevronDown, RotateCcw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { PassPitch, type Endpoint } from "@/components/simulator/pass-pitch";
 import {
-  fetchXPassModels,
   predictXPass,
-  type XPassDifficultyBand,
   type XPassHeight,
-  type XPassModelInfo,
   type XPassPredictRequest,
   type XPassPredictResponse,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
-const HEIGHT_TOGGLE_ITEMS = [
-  { value: "Ground Pass" as const, label: "Ground" },
-  { value: "Low Pass" as const, label: "Low" },
-  { value: "High Pass" as const, label: "High" },
+const DEFAULT_PASS: XPassPredictRequest = {
+  start_x: 48, start_y: 28, end_x: 56, end_y: 40,
+  under_pressure: false, height_name: "Ground Pass", is_cross: false,
+};
+
+const EXAMPLES = [
+  { label: "Short pass to keep possession", pass: DEFAULT_PASS },
+  {
+    label: "Forward pass under pressure",
+    pass: {
+      start_x: 72, start_y: 34, end_x: 104, end_y: 46,
+      under_pressure: true, height_name: "Low Pass", is_cross: false,
+    },
+  },
+  {
+    label: "High cross into the box",
+    pass: {
+      start_x: 98, start_y: 12, end_x: 112, end_y: 38,
+      under_pressure: true, height_name: "High Pass", is_cross: true,
+    },
+  },
+] satisfies { label: string; pass: XPassPredictRequest }[];
+
+const HEIGHTS: Record<XPassHeight, string> = {
+  "Ground Pass": "Ground",
+  "Low Pass": "Low",
+  "High Pass": "High",
+};
+
+const POINTS = [
+  { key: "start_x", label: "Start X", endpoint: "start", axis: "x", max: 120 },
+  { key: "start_y", label: "Start Y", endpoint: "start", axis: "y", max: 80 },
+  { key: "end_x", label: "Target X", endpoint: "end", axis: "x", max: 120 },
+  { key: "end_y", label: "Target Y", endpoint: "end", axis: "y", max: 80 },
 ] as const;
 
-const MODEL_TOGGLE_ITEMS = [
-  { value: "champion", label: "WC 2022" },
-  { value: "challenger", label: "External" },
-  { value: "compare", label: "Compare both" },
-] as const;
-
-type ModelMode = (typeof MODEL_TOGGLE_ITEMS)[number]["value"];
-type ScoreResult = {
-  mode: ModelMode;
-  params: XPassPredictRequest;
-} & ({ predictions: XPassPredictResponse[]; error?: never } | { error: string; predictions?: never });
-const SIGNED_POINTS = new Intl.NumberFormat("en", {
-  signDisplay: "exceptZero",
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 1,
+const CONTROL = "min-h-10 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground";
+const SUMMARY = "group flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden";
+const DISCLOSURE_ICON = "size-4 shrink-0 text-muted-foreground group-open:rotate-180";
+const SIGNED_POINTS = new Intl.NumberFormat("en-US", {
+  signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1,
 });
 
-const PRESETS: readonly { label: string; request: XPassPredictRequest }[] = [
-  {
-    label: "Through the lines",
-    request: {
-      start_x: 72,
-      start_y: 34,
-      end_x: 104,
-      end_y: 46,
-      under_pressure: true,
-      height_name: "Low Pass",
-      is_cross: false,
-    },
-  },
-  {
-    label: "Safe recycle",
-    request: {
-      start_x: 48,
-      start_y: 28,
-      end_x: 56,
-      end_y: 40,
-      under_pressure: false,
-      height_name: "Ground Pass",
-      is_cross: false,
-    },
-  },
-  {
-    label: "Cross into box",
-    request: {
-      start_x: 98,
-      start_y: 12,
-      end_x: 112,
-      end_y: 38,
-      under_pressure: true,
-      height_name: "High Pass",
-      is_cross: true,
-    },
-  },
-];
+type Score = { prediction: XPassPredictResponse; failed?: never } | { failed: true; prediction?: never };
 
-function sameRequest(a: XPassPredictRequest, b: XPassPredictRequest): boolean {
-  return (
-    a.start_x === b.start_x &&
-    a.start_y === b.start_y &&
-    a.end_x === b.end_x &&
-    a.end_y === b.end_y &&
-    a.under_pressure === b.under_pressure &&
-    a.height_name === b.height_name &&
-    a.is_cross === b.is_cross
-  );
-}
-
-function bandTone(band: XPassDifficultyBand | undefined): {
-  stroke: string;
-  bar: string;
-  badge: string;
-} {
-  switch (band) {
-    case "Easy":
-      return {
-        stroke: "#0f766e",
-        bar: "bg-teal-700",
-        badge: "border-teal-200 bg-teal-50 text-teal-800",
-      };
-    case "Medium":
-      return {
-        stroke: "#b45309",
-        bar: "bg-amber-600",
-        badge: "border-amber-200 bg-amber-50 text-amber-800",
-      };
-    case "Hard":
-      return {
-        stroke: "#c2410c",
-        bar: "bg-orange-600",
-        badge: "border-orange-200 bg-orange-50 text-orange-800",
-      };
-    default:
-      return {
-        stroke: "#b91c1c",
-        bar: "bg-red-600",
-        badge: "border-red-200 bg-red-50 text-red-800",
-      };
-  }
-}
-
-function ProbabilityReadout({ score, label }: { score: XPassPredictResponse; label?: string }) {
-  const percent = (score.probability * 100).toFixed(1);
-  const tone = bandTone(score.difficulty_band);
-  return (
-    <div className="min-w-0 space-y-2">
-      {label && <p className="text-xs font-medium text-muted-foreground">{label}</p>}
-      <div className={cn("flex flex-wrap items-baseline gap-2", label && "flex-col")}>
-        <span className={cn(
-          "font-semibold tracking-tight text-foreground tabular-nums",
-          label ? "text-2xl sm:text-3xl" : "text-4xl sm:text-5xl",
-        )}>
-          {percent}%
-        </span>
-        <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium", tone.badge)}>
-          {score.difficulty_band}
-        </span>
-      </div>
-      <div
-        role="meter"
-        aria-label={label ? `${label} expected completion` : "Expected pass completion probability"}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Number(percent)}
-        className="relative h-2 w-full overflow-hidden rounded-full bg-secondary"
-      >
-        <div className={cn("h-full rounded-full", tone.bar)} style={{ width: `${percent}%` }} />
-        {[40, 60, 85].map((threshold) => (
-          <span key={threshold} aria-hidden="true" className="absolute inset-y-0 w-px bg-card/80" style={{ left: `${threshold}%` }} />
-        ))}
-      </div>
-      {!label && (
-        <div className="relative h-4 text-[10px] text-muted-foreground tabular-nums">
-          {[40, 60, 85].map((threshold) => (
-            <span key={threshold} className="absolute -translate-x-1/2" style={{ left: `${threshold}%` }}>
-              {threshold}%
-            </span>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function XPassSimulator() {
-  const markerId = useId();
-  const [params, setParams] = useState<XPassPredictRequest>(PRESETS[0].request);
-  const [clickStage, setClickStage] = useState<"start" | "end">("start");
-  const [mode, setMode] = useState<ModelMode>("champion");
-  const [models, setModels] = useState<XPassModelInfo[]>([]);
-  const [result, setResult] = useState<ScoreResult>();
-  const hitAreaRef = useRef<SVGRectElement | null>(null);
+function usePassScore(pass: XPassPredictRequest | null, alias: string, attempt: number) {
+  const [result, setResult] = useState<{ pass: XPassPredictRequest; attempt: number; score: Score }>();
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchXPassModels(controller.signal)
-      .then(({ models }) => {
-        if (!controller.signal.aborted) setModels(models);
-      })
-      .catch(() => {
-        // Scoring reports outages directly and supplies provenance on success.
-      });
-    return () => controller.abort();
-  }, []);
-
-  useEffect(() => {
+    if (!pass) return;
     const controller = new AbortController();
     const timer = window.setTimeout(async () => {
+      let score: Score;
       try {
-        const aliases = mode === "compare" ? ["champion", "challenger"] : [mode];
-        const predictions = await Promise.all(
-          aliases.map((model_alias) => predictXPass({ ...params, model_alias }, controller.signal)),
-        );
-        if (controller.signal.aborted) return;
-        setResult({ mode, params, predictions });
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        setResult({
-          mode,
-          params,
-          error: err instanceof Error ? err.message : "Could not score this pass.",
-        });
-        controller.abort();
+        score = { prediction: await predictXPass({ ...pass, model_alias: alias }, controller.signal) };
+      } catch {
+        score = { failed: true };
       }
+      if (!controller.signal.aborted) setResult({ pass, attempt, score });
     }, 80);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [mode, params]);
+  }, [pass, alias, attempt]);
 
-  const handlePitchClick = useCallback(
-    (event: MouseEvent<SVGRectElement>) => {
-      const rect = hitAreaRef.current;
-      const svg = rect?.ownerSVGElement;
-      if (!rect || !svg) return;
-      const matrix = rect.getScreenCTM();
-      if (!matrix) return;
-      const point = svg.createSVGPoint();
-      point.x = event.clientX;
-      point.y = event.clientY;
-      const transformed = point.matrixTransform(matrix.inverse());
-      const x = Math.round(Math.max(0, Math.min(120, transformed.x)) * 2) / 2;
-      const y = Math.round(Math.max(0, Math.min(80, transformed.y)) * 2) / 2;
+  return result?.pass === pass && result.attempt === attempt ? result.score : undefined;
+}
 
-      if (clickStage === "start") {
-        setParams((prev) => ({
-          ...prev,
-          start_x: x,
-          start_y: y,
-          end_x: prev.end_x === x && prev.end_y === y ? (x >= 110 ? x - 10 : x + 10) : prev.end_x,
-        }));
-        setClickStage("end");
-      } else {
-        setParams((prev) =>
-          Math.hypot(x - prev.start_x, y - prev.start_y) < 1
-            ? prev
-            : { ...prev, end_x: x, end_y: y },
-        );
-        setClickStage("start");
-      }
-    },
-    [clickStage],
+function displayedPercent(probability: number) {
+  return (probability * 100).toFixed(1);
+}
+
+function Probability({ score, compact = false }: { score: XPassPredictResponse; compact?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <strong className={(compact ? "text-4xl" : "text-5xl sm:text-6xl") + " font-semibold tracking-tight tabular-nums"}>
+        {displayedPercent(score.probability)}%
+      </strong>
+      <span className={cn("text-muted-foreground", compact ? "text-xs" : "text-sm")}>{score.difficulty_band}</span>
+    </div>
   );
+}
 
-  const updateCoord = (key: "start_x" | "start_y" | "end_x" | "end_y", raw: string, max: number) => {
-    const parsed = Number(raw);
-    if (!Number.isFinite(parsed)) return;
-    const clamped = Math.round(Math.max(0, Math.min(max, parsed)) * 2) / 2;
-    setParams((prev) => {
-      const next = { ...prev, [key]: clamped };
-      if (Math.hypot(next.end_x - next.start_x, next.end_y - next.start_y) < 0.5) return prev;
-      return next;
-    });
+function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
+  const alternatives: Record<string, string> = {
+    length: "Use a typical pass distance",
+    ends_in_box: "Aim short of the box",
+    under_pressure: "Play without pressure",
+    height_name: "Keep the ball on the ground",
+    is_cross: "Use regular delivery",
+    dx: "Aim across the pitch",
+    end_zone: "Aim toward the center",
   };
+  const changes = score?.contributions
+    // The API reports actual minus alternative. Show the change when trying the alternative.
+    .map((item) => ({ ...item, points: Math.round(-item.delta * 1000) / 10 }))
+    .filter((item) => item.points !== 0);
 
-  const dx = params.end_x - params.start_x;
-  const dy = params.end_y - params.start_y;
-  const lengthYards = Math.hypot(dx, dy);
-  const arrowTrim = lengthYards > 3 ? 2.2 / lengthYards : 0;
-  const lineEndX = params.end_x - dx * arrowTrim;
-  const lineEndY = params.end_y - dy * arrowTrim;
-
-  const currentResult = result?.mode === mode && result.params === params ? result : undefined;
-  const loading = !currentResult;
-  const error = currentResult?.error;
-  const [prediction, comparison] = currentResult?.predictions ?? [];
-  const delta = prediction && comparison ? (prediction.probability - comparison.probability) * 100 : 0;
-  const tone = bandTone(prediction?.difficulty_band);
-  const maxAbsDelta = Math.max(
-    0.05,
-    ...(prediction?.contributions.map((c) => Math.abs(c.delta)) ?? [0.05]),
+  return (
+    <details className="border-t border-border">
+      <summary className={SUMMARY}>
+        What changes this estimate?
+        <ChevronDown aria-hidden="true" className={DISCLOSURE_ICON} />
+      </summary>
+      <div className="space-y-3 pb-4 text-sm">
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          World Cup 2022 estimate for each alternative. The changes overlap and can’t be added together.
+        </p>
+        {changes?.length ? (
+          <dl className="space-y-2">
+            {changes.map((item) => (
+              <div key={item.feature} className="flex items-baseline justify-between gap-2">
+                <dt>{alternatives[item.feature] ?? item.label}</dt>
+                <dd className="shrink-0 font-medium tabular-nums">
+                  {SIGNED_POINTS.format(item.points).replace("-", "−")} pp
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="text-muted-foreground">
+            {score ? "No measurable changes for the alternatives tested." : "Available when the pass has an estimate."}
+          </p>
+        )}
+      </div>
+    </details>
   );
-  const isUnavailable = Boolean(error && /unavailable|503|fetch|network/i.test(error));
+}
 
-  const startLabelY = params.start_y < 10 ? params.start_y + 5.6 : params.start_y - 4.4;
-  const endLabelY = params.end_y > 70 ? params.end_y - 4.4 : params.end_y + 5.6;
+function ModelDetails({ models }: { models: XPassPredictResponse[] }) {
+  return (
+    <details className="border-t border-border">
+      <summary className={SUMMARY}>
+        Model details
+        <ChevronDown aria-hidden="true" className={DISCLOSURE_ICON} />
+      </summary>
+      <div className="space-y-3 pb-4 text-xs leading-relaxed text-muted-foreground">
+        {!models.length && <p>Model information appears with the estimate.</p>}
+        {models.map((model) => (
+          <div key={model.model_alias}>
+            <p className="font-medium text-foreground">{model.display_label ?? model.model_version}</p>
+            {model.train_pass_count != null && <p>{model.train_pass_count.toLocaleString("en-US")} open-play passes</p>}
+            <p>{model.model_version}</p>
+            <p className="break-all">Run {model.mlflow_run_id}</p>
+          </div>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function movePoint(pass: XPassPredictRequest, endpoint: Endpoint, x: number, y: number) {
+  const round = (value: number, max: number) => Math.round(Math.max(0, Math.min(max, value)) * 2) / 2;
+  const nextX = round(x, 120);
+  const nextY = round(y, 80);
+  const start = endpoint === "start";
+  const [oldX, oldY, otherX, otherY] = start
+    ? [pass.start_x, pass.start_y, pass.end_x, pass.end_y]
+    : [pass.end_x, pass.end_y, pass.start_x, pass.start_y];
+  if ((nextX === oldX && nextY === oldY) || (nextX === otherX && nextY === otherY)) return pass;
+  return start ? { ...pass, start_x: nextX, start_y: nextY } : { ...pass, end_x: nextX, end_y: nextY };
+}
+
+export function XPassSimulator() {
+  const comparisonId = useId();
+  const [pass, setPass] = useState(DEFAULT_PASS);
+  const [pitchRevision, setPitchRevision] = useState(0);
+  const [compare, setCompare] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const champion = usePassScore(pass, "champion", retry);
+  const challenger = usePassScore(compare ? pass : null, "challenger", retry);
+  const score = champion?.prediction;
+  const external = challenger?.prediction;
+  const distance = Math.hypot(pass.end_x - pass.start_x, pass.end_y - pass.start_y);
+  const height = HEIGHTS[pass.height_name];
+  const delivery = height + (pass.is_cross ? " cross" : " pass");
+  const pressure = pass.under_pressure ? "Under pressure" : "No pressure";
+
+  function loadPass(next: XPassPredictRequest) {
+    setPass(next);
+    setPitchRevision((revision) => revision + 1);
+  }
+
+  function moveEndpoint(endpoint: Endpoint, x: number, y: number) {
+    setPass((current) => movePoint(current, endpoint, x, y));
+  }
 
   return (
     <div className="h-full overflow-y-auto px-4 pt-16 pb-10 sm:px-6 lg:px-8">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-        <header className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              Pass completion simulator
-            </h1>
-            <p className="mt-0.5 text-sm text-muted-foreground">
-              Click the pitch to set a start point, then click a target. Scored live by the{" "}
-              <span className="font-medium text-foreground">xPass</span> model.
-            </p>
-          </div>
-          <div
-            className={cn(
-              "inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-medium tabular-nums",
-              prediction
-                ? "border-teal-200 bg-teal-50/80 text-teal-900"
-                : error
-                  ? "border-red-200 bg-red-50 text-red-800"
-                  : "border-border bg-card text-muted-foreground",
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 rounded-full",
-                prediction ? "bg-teal-600" : error ? "bg-red-500" : "bg-muted-foreground",
-              )}
-            />
-            {prediction
-              ? `Live — ${prediction.model_version} (${prediction.elapsed_ms.toFixed(1)} ms)`
-              : error
-                ? "Scorer offline"
-                : "Connecting to scorer"}
-          </div>
+      <div className="mx-auto w-full max-w-6xl">
+        <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pass completion simulator</h1>
+          <label className="relative">
+            <span className="sr-only">Load an example</span>
+            <select
+              value=""
+              onChange={(event) => {
+                const example = EXAMPLES.find(({ label }) => label === event.target.value);
+                if (example) loadPass(example.pass);
+              }}
+              className={CONTROL + " cursor-pointer appearance-none pr-8 font-medium"}
+            >
+              <option value="" disabled>Load an example</option>
+              {EXAMPLES.map(({ label }) => <option key={label}>{label}</option>)}
+            </select>
+            <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          </label>
         </header>
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(310px,1fr)]">
-          <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                Next click sets{" "}
-                <strong className="font-semibold text-foreground">
-                  {clickStage === "start" ? "start point" : "target point"}
-                </strong>
-              </span>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {PRESETS.map((preset) => {
-                  const active = sameRequest(params, preset.request);
-                  return (
-                    <button
-                      key={preset.label}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => {
-                        setParams(preset.request);
-                        setClickStage("start");
-                      }}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 text-xs transition-colors",
-                        active
-                          ? "border-foreground bg-foreground/5 font-medium text-foreground"
-                          : "border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground",
-                      )}
-                    >
-                      {preset.label}
-                    </button>
-                  );
-                })}
-              </div>
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(290px,1fr)]">
+          <section aria-label="Pass setup" className="rounded-xl border border-border bg-card p-3 sm:p-4">
+            <PassPitch key={pitchRevision} pass={pass} onMove={moveEndpoint} />
+            <div className="mt-2 flex min-h-11 items-center justify-between gap-2">
+              <p className="text-sm text-muted-foreground">
+                <strong className="font-semibold text-foreground tabular-nums">{distance.toFixed(1)} yd</strong>
+                {" · "}{delivery}{" · "}{pressure}
+              </p>
+              <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => loadPass(DEFAULT_PASS)}>
+                <RotateCcw aria-hidden="true" /> Reset
+              </Button>
             </div>
-
-            <div className="overflow-hidden rounded-lg border border-border/70 bg-[#eef5f2]">
-              <SoccerPitch mode="full" className="block w-full select-none">
-                <defs>
-                  <marker
-                    id={markerId}
-                    markerWidth="6"
-                    markerHeight="6"
-                    refX="5"
-                    refY="3"
-                    orient="auto"
+            <details className="border-t border-border">
+              <summary className={SUMMARY}>
+                Edit pass
+                <ChevronDown aria-hidden="true" className={DISCLOSURE_ICON} />
+              </summary>
+              <div className="grid gap-3 pb-4 text-sm sm:grid-cols-3">
+                <label className="space-y-1.5">
+                  <span className="block font-medium">Ball height</span>
+                  <select
+                    value={pass.height_name}
+                    onChange={(event) => {
+                      const height_name = event.target.value as XPassHeight;
+                      setPass((current) => ({ ...current, height_name }));
+                    }}
+                    className={CONTROL}
                   >
-                    <path d="M0,0 L6,3 L0,6 Z" fill={prediction ? tone.stroke : "#334155"} />
-                  </marker>
-                </defs>
-
-                <circle
-                  cx={params.end_x}
-                  cy={params.end_y}
-                  r={7}
-                  fill="none"
-                  stroke={prediction ? tone.stroke : "#334155"}
-                  strokeOpacity={0.22}
-                  strokeWidth={0.45}
-                  strokeDasharray="1.5 1.5"
-                />
-                <line
-                  x1={params.start_x}
-                  y1={params.start_y}
-                  x2={lineEndX}
-                  y2={lineEndY}
-                  stroke={prediction ? tone.stroke : "#334155"}
-                  strokeWidth={1.15}
-                  strokeLinecap="round"
-                  markerEnd={`url(#${markerId})`}
-                />
-                <circle
-                  cx={params.start_x}
-                  cy={params.start_y}
-                  r={1.7}
-                  fill={prediction ? tone.stroke : "#0f172a"}
-                  stroke="#ffffff"
-                  strokeWidth={0.55}
-                />
-                <circle
-                  cx={params.end_x}
-                  cy={params.end_y}
-                  r={1.7}
-                  fill="#ffffff"
-                  stroke={prediction ? tone.stroke : "#0f172a"}
-                  strokeWidth={0.75}
-                />
-
-                <g transform={`translate(${Math.max(12, Math.min(108, params.start_x))}, ${startLabelY})`}>
-                  <rect x={-11.5} y={-2.8} width={23} height={4.4} rx={1.1} fill="rgba(255,255,255,0.92)" stroke="rgba(15,23,42,0.16)" strokeWidth={0.25} />
-                  <text textAnchor="middle" y={0.3} fontSize={2.35} fill="#0a0a0a" fontWeight={600}>
-                    Start ({params.start_x.toFixed(1)}, {params.start_y.toFixed(1)})
-                  </text>
-                </g>
-
-                <g transform={`translate(${Math.max(12.5, Math.min(107.5, params.end_x))}, ${endLabelY})`}>
-                  <rect x={-12} y={-2.8} width={24} height={4.4} rx={1.1} fill="rgba(255,255,255,0.92)" stroke="rgba(15,23,42,0.16)" strokeWidth={0.25} />
-                  <text textAnchor="middle" y={0.3} fontSize={2.35} fill="#0a0a0a" fontWeight={600}>
-                    Target ({params.end_x.toFixed(1)}, {params.end_y.toFixed(1)})
-                  </text>
-                </g>
-
-                <rect
-                  ref={hitAreaRef}
-                  x={0}
-                  y={0}
-                  width={120}
-                  height={80}
-                  fill="transparent"
-                  className="cursor-crosshair"
-                  onClick={handlePitchClick}
-                />
-              </SoccerPitch>
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  aria-pressed={params.under_pressure}
-                  onClick={() => setParams((prev) => ({ ...prev, under_pressure: !prev.under_pressure }))}
-                  className={cn(
-                    "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                    params.under_pressure
-                      ? "border-foreground bg-foreground text-primary-foreground"
-                      : "border-border bg-background text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Under pressure
-                </button>
-
-                <SquashPillToggle<XPassHeight>
-                  items={HEIGHT_TOGGLE_ITEMS}
-                  value={params.height_name}
-                  onChange={(height_name) => setParams((prev) => ({ ...prev, height_name }))}
-                  ariaLabel="Pass height"
-                  size="sm"
-                />
-
-                <button
-                  type="button"
-                  aria-pressed={params.is_cross}
-                  onClick={() => setParams((prev) => ({ ...prev, is_cross: !prev.is_cross }))}
-                  className={cn(
-                    "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-                    params.is_cross
-                      ? "border-foreground bg-foreground text-primary-foreground"
-                      : "border-border bg-background text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  Cross
-                </button>
-              </div>
-
-              <div className="flex items-center gap-3 text-xs text-muted-foreground tabular-nums">
-                <span>{lengthYards.toFixed(1)} yd</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setParams(PRESETS[0].request);
-                    setClickStage("start");
-                  }}
-                  className="inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  <RotateCcw aria-hidden="true" className="size-3" />
-                  Reset
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
-              {(
-                [
-                  { key: "start_x", label: "Start X", max: 120 },
-                  { key: "start_y", label: "Start Y", max: 80 },
-                  { key: "end_x", label: "Target X", max: 120 },
-                  { key: "end_y", label: "Target Y", max: 80 },
-                ] as const
-              ).map((field) => (
-                <label
-                  key={field.key}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-muted-foreground"
-                >
-                  <span>{field.label}</span>
-                  <input
-                    type="number"
-                    min={0}
-                    max={field.max}
-                    step={0.5}
-                    value={params[field.key]}
-                    onChange={(e) => updateCoord(field.key, e.target.value, field.max)}
-                    className="w-14 bg-transparent text-right font-medium text-foreground tabular-nums focus:outline-none"
-                  />
+                    {Object.entries(HEIGHTS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
                 </label>
-              ))}
-            </div>
+                <label className="space-y-1.5">
+                  <span className="block font-medium">Delivery</span>
+                  <select
+                    value={pass.is_cross ? "cross" : "regular"}
+                    onChange={(event) => {
+                      const is_cross = event.target.value === "cross";
+                      setPass((current) => ({ ...current, is_cross }));
+                    }}
+                    className={CONTROL}
+                  >
+                    <option value="regular">Regular pass</option>
+                    <option value="cross">Cross from wide</option>
+                  </select>
+                  <span className="block text-xs text-muted-foreground">A cross can be on the ground or in the air.</span>
+                </label>
+                <label className="space-y-1.5">
+                  <span className="block font-medium">Pressure on passer</span>
+                  <select
+                    value={pass.under_pressure ? "yes" : "no"}
+                    onChange={(event) => {
+                      const under_pressure = event.target.value === "yes";
+                      setPass((current) => ({ ...current, under_pressure }));
+                    }}
+                    className={CONTROL}
+                  >
+                    <option value="no">No pressure</option>
+                    <option value="yes">Under pressure</option>
+                  </select>
+                </label>
+              </div>
+            </details>
+            <details className="border-t border-border">
+              <summary className={SUMMARY}>
+                Edit coordinates
+                <ChevronDown aria-hidden="true" className={DISCLOSURE_ICON} />
+              </summary>
+              <div className="grid grid-cols-2 gap-3 pb-4 text-sm sm:grid-cols-4">
+                {POINTS.map(({ key, label, endpoint, axis, max }) => (
+                  <label key={key} className="space-y-1.5">
+                    <span className="block font-medium">{label}</span>
+                    <input
+                      key={pass[key]}
+                      type="number"
+                      min={0}
+                      max={max}
+                      step={0.5}
+                      defaultValue={pass[key]}
+                      className={CONTROL + " tabular-nums"}
+                      onBlur={(event) => {
+                        const value = event.currentTarget.valueAsNumber;
+                        event.currentTarget.value = String(pass[key]);
+                        if (!Number.isFinite(value)) return;
+                        const x = endpoint === "start" ? pass.start_x : pass.end_x;
+                        const y = endpoint === "start" ? pass.start_y : pass.end_y;
+                        moveEndpoint(endpoint, axis === "x" ? value : x, axis === "y" ? value : y);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                      }}
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
           </section>
 
-          <aside
-            aria-busy={loading}
-            className="flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-5"
-          >
-            <div className="flex flex-col gap-5">
-              <div className="self-start">
-                <SquashPillToggle
-                  items={MODEL_TOGGLE_ITEMS}
-                  value={mode}
-                  onChange={setMode}
-                  ariaLabel="xPass models"
-                  size="sm"
-                />
-              </div>
-              <div aria-live="polite">
-                <p className="text-xs font-medium text-muted-foreground">
-                  Expected completion (average player)
-                </p>
-
-                {error ? (
-                  <div
-                    role="alert"
-                    className="mt-3 rounded-lg border border-red-200 bg-red-50/70 p-3 text-xs leading-relaxed text-red-900"
-                  >
-                    <p className="font-semibold">
-                      {isUnavailable ? "Live scorer unavailable" : "Could not score this pass"}
+          <aside aria-label="Estimated completion" className="rounded-xl border border-border bg-card px-5 pt-5 pb-1 sm:px-6">
+            <h2 className="text-lg font-semibold tracking-tight">Estimated completion</h2>
+            <div className="mt-4 mb-4 min-h-24" aria-live="polite" aria-atomic="true">
+              <div className={cn(compare && "grid grid-cols-2 gap-3")}>
+                <div>
+                  <p className="mb-1 text-sm font-medium text-muted-foreground">World Cup 2022</p>
+                  {score ? (
+                    <Probability score={score} compact={compare} />
+                  ) : (
+                    <p className="py-3 text-sm text-muted-foreground">
+                      {champion?.failed ? "World Cup estimate unavailable." : "Scoring pass…"}
                     </p>
-                    <p className="mt-1 text-red-800">
-                      {error}
-                      {isUnavailable && (
-                        <>
-                          {" "}
-                          Start the BentoML service with{" "}
-                          <code className="rounded bg-red-100 px-1 py-0.5 font-mono text-[11px]">
-                            docker compose --profile serving up -d xpass-scorer
-                          </code>
-                          .
-                        </>
-                      )}
-                    </p>
-                  </div>
-                ) : prediction && comparison ? (
-                  <div className="mt-3 space-y-3">
-                    <div className="grid grid-cols-2 gap-4">
-                      <ProbabilityReadout score={prediction} label="WC 2022" />
-                      <ProbabilityReadout score={comparison} label="External" />
-                    </div>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="text-muted-foreground">WC 2022 − External</span>
-                      <span className={cn(
-                        "rounded-full px-2.5 py-0.5 font-semibold tabular-nums",
-                        Math.abs(delta) < 0.05 ? "bg-secondary text-muted-foreground"
-                          : delta > 0 ? "bg-teal-50 text-teal-800" : "bg-amber-50 text-amber-800",
-                      )}>
-                        {SIGNED_POINTS.format(delta).replace("-", "−")} pp
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">Pitch arrow shows WC 2022 difficulty.</p>
-                  </div>
-                ) : prediction ? (
-                  <div className="mt-2"><ProbabilityReadout score={prediction} /></div>
-                ) : (
-                  <p className="mt-3 text-sm text-muted-foreground">Scoring pass…</p>
-                )}
-              </div>
-
-              {prediction && <div className="border-t border-border/70 pt-4">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-xs font-semibold text-foreground">
-                    {mode === "compare" ? "Factor contributions (WC 2022 model)" : "Factor contributions"}
-                  </h2>
-                  <span className="text-[11px] text-muted-foreground">
-                    vs. neutral baseline
-                  </span>
+                  )}
                 </div>
-
-                {prediction.contributions.length > 0 ? (
-                  <div className="flex flex-col gap-2.5">
-                    {prediction.contributions.slice(0, 6).map((item) => {
-                      const pctDelta = item.delta * 100;
-                      const widthPct = Math.min(100, (Math.abs(item.delta) / maxAbsDelta) * 100);
-                      const positive = item.delta >= 0;
-                      return (
-                        <div
-                          key={item.feature}
-                          className="grid grid-cols-[minmax(0,1fr)_72px_48px] items-center gap-2 text-xs sm:grid-cols-[minmax(0,1fr)_88px_52px]"
-                        >
-                          <span title={item.label} className="truncate text-muted-foreground">
-                            {item.label}
-                          </span>
-                          <div className="relative flex h-3 items-center">
-                            <div className="absolute top-0 bottom-0 left-1/2 w-px bg-border" />
-                            <div className="flex w-1/2 justify-end pr-0.5">
-                              {!positive && (
-                                <div
-                                  className="h-2.5 rounded-l-sm bg-red-500/80 motion-safe:transition-[width] motion-safe:duration-200"
-                                  style={{ width: `${widthPct}%` }}
-                                />
-                              )}
-                            </div>
-                            <div className="flex w-1/2 justify-start pl-0.5">
-                              {positive && (
-                                <div
-                                  className="h-2.5 rounded-r-sm bg-teal-600/85 motion-safe:transition-[width] motion-safe:duration-200"
-                                  style={{ width: `${widthPct}%` }}
-                                />
-                              )}
-                            </div>
-                          </div>
-                          <span
-                            className={cn(
-                              "text-right font-medium tabular-nums",
-                              positive ? "text-teal-700" : "text-red-700",
-                            )}
-                          >
-                            {positive ? "+" : ""}
-                            {pctDelta.toFixed(1)}%
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    No active factor adjustments.
-                  </p>
-                )}
-              </div>}
+                <div id={comparisonId} hidden={!compare} className="border-l border-border pl-3">
+                  {compare && <>
+                    <p className="mb-1 text-sm font-medium text-muted-foreground">External</p>
+                    {external ? (
+                      <Probability score={external} compact />
+                    ) : (
+                      <p className="py-3 text-sm text-muted-foreground">
+                        {challenger?.failed ? "External estimate unavailable." : "Scoring pass…"}
+                      </p>
+                    )}
+                  </>}
+                </div>
+              </div>
+              {score && external && (
+                <p className="mt-3 flex flex-wrap justify-between gap-1 border-t border-border pt-3 text-sm text-muted-foreground">
+                  <span>World Cup 2022 − External</span>
+                  <strong className="font-semibold text-foreground tabular-nums">
+                    {SIGNED_POINTS.format(
+                      Number(displayedPercent(score.probability)) - Number(displayedPercent(external.probability)),
+                    ).replace("-", "−")} pp
+                  </strong>
+                </p>
+              )}
             </div>
-
-            {currentResult?.predictions && (
-              <footer className="space-y-2 border-t border-border/70 pt-3 text-[11px] text-muted-foreground tabular-nums">
-                {currentResult.predictions.map((score) => {
-                  const model = models.find((item) => item.model_alias === score.model_alias
-                    && item.mlflow_run_id === score.mlflow_run_id);
-                  const passCount = score.train_pass_count ?? model?.train_pass_count;
-                  return (
-                    <div key={score.model_alias}>
-                      <p className="font-medium text-foreground">
-                        {score.display_label ?? model?.display_label ?? score.model_alias}
-                        {passCount != null && ` · ${passCount.toLocaleString("en-US")} open-play passes`}
-                      </p>
-                      <p title={score.mlflow_run_id}>
-                        {score.model_version} · Run {score.mlflow_run_id.slice(0, 8)}
-                      </p>
-                    </div>
-                  );
-                })}
-              </footer>
-            )}
+            <div className="mb-4 flex flex-wrap items-center gap-1">
+              <Button
+                type="button"
+                variant="outline"
+                className="min-h-10"
+                aria-expanded={compare}
+                aria-controls={comparisonId}
+                onClick={() => setCompare(!compare)}
+              >
+                {compare ? "Hide external comparison" : "Compare with external model"}
+              </Button>
+              {(champion?.failed || challenger?.failed) && (
+                <Button type="button" variant="ghost" onClick={() => setRetry((attempt) => attempt + 1)}>Try again</Button>
+              )}
+            </div>
+            <EstimateChanges score={score} />
+            <ModelDetails models={[score, external].filter((model) => model != null)} />
           </aside>
         </div>
       </div>
