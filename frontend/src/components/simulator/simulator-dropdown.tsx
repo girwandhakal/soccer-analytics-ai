@@ -37,7 +37,7 @@ export function SimulatorDropdown<T extends string>({
   }
 
   return (
-    <div ref={container} className="relative h-10 w-32 shrink-0">
+    <div ref={container} className="relative h-10 w-full">
       <CollapsibleRoot
         open={open}
         onBlur={(event) => {
@@ -51,10 +51,10 @@ export function SimulatorDropdown<T extends string>({
         }}
         className={cn(
           // The outer slot stays fixed while the trigger's own surface grows into the options panel.
-          "absolute top-0 left-0 max-w-[calc(100vw-2rem)] overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
+          "absolute top-0 left-0 min-w-full max-w-[calc(100vw-2rem)] overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
           open
             ? "z-30 w-60 rounded-xl border-foreground ring-1 ring-foreground shadow-[0_10px_24px_-6px_rgba(10,10,10,0.14)]"
-            : "z-10 w-full rounded-lg border-border shadow-xs hover:border-foreground/40",
+            : "z-10 w-full rounded-lg border-border hover:border-foreground/40",
         )}
       >
         <button
@@ -74,7 +74,7 @@ export function SimulatorDropdown<T extends string>({
         </button>
         <CollapsibleContent
           id={panelId}
-          className="h-(--collapsible-panel-height) w-60 max-w-[calc(100vw-2rem)] overflow-hidden motion-safe:transition-[height,opacity] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] data-starting-style:h-0 data-ending-style:h-0 data-starting-style:opacity-0 data-ending-style:opacity-0"
+          className="h-(--collapsible-panel-height) w-full overflow-hidden motion-safe:transition-[height,opacity] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)] data-starting-style:h-0 data-ending-style:h-0 data-starting-style:opacity-0 data-ending-style:opacity-0"
         >
           <div className="space-y-0.5 border-t border-border p-1.5">
             {items.map((item) => (
