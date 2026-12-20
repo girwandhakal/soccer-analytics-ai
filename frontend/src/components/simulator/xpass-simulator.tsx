@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronDown, RotateCcw } from "lucide-react";
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from "@/components/collapsible-root";
 import { Button } from "@/components/ui/button";
 import { PassPitch, type PassGeometry } from "@/components/simulator/pass-pitch";
+import { SimulatorDropdown } from "@/components/simulator/simulator-dropdown";
 import {
   predictXPass,
   type XPassHeight,
@@ -35,16 +37,20 @@ const EXAMPLES = [
   },
 ] satisfies { label: string; pass: XPassPredictRequest }[];
 
-const HEIGHTS: Record<XPassHeight, string> = {
-  "Ground Pass": "Ground",
-  "Low Pass": "Low",
-  "High Pass": "High",
-};
-
-const CONTROL = "min-h-10 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground";
-const PITCH_CONTROL = cn(CONTROL, "px-1.5 text-xs sm:px-2.5 sm:text-sm");
-const SUMMARY = "group flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden";
-const DISCLOSURE_ICON = "size-4 shrink-0 text-muted-foreground group-open:rotate-180";
+const EXAMPLE_ITEMS = EXAMPLES.map(({ label }) => ({ value: label, label }));
+const HEIGHTS = [
+  { value: "Ground Pass", label: "Ground" },
+  { value: "Low Pass", label: "Low" },
+  { value: "High Pass", label: "High" },
+] satisfies { value: XPassHeight; label: string }[];
+const DELIVERIES = [
+  { value: "regular", label: "Regular" },
+  { value: "cross", label: "Cross" },
+] as const;
+const PRESSURES = [
+  { value: "none", label: "None" },
+  { value: "pressed", label: "Pressed" },
+] as const;
 const SIGNED_POINTS = new Intl.NumberFormat("en-US", {
   signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1,
 });
@@ -90,6 +96,20 @@ function Probability({ score, compact = false }: { score: XPassPredictResponse; 
   );
 }
 
+function ResultDisclosure({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <CollapsibleRoot className="border-t border-border">
+      <CollapsibleTrigger className="group flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-sm text-left text-sm font-medium">
+        {title}
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-data-panel-open:rotate-180" />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden motion-safe:transition-[height] motion-safe:duration-150 data-starting-style:h-0 data-ending-style:h-0">
+        {children}
+      </CollapsibleContent>
+    </CollapsibleRoot>
+  );
+}
+
 function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
   const alternatives: Record<string, string> = {
     length: "Use a typical pass distance",
@@ -106,11 +126,7 @@ function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
     .filter((item) => item.points !== 0);
 
   return (
-    <details className="border-t border-border">
-      <summary className={SUMMARY}>
-        What changes this estimate?
-        <ChevronDown aria-hidden="true" className={DISCLOSURE_ICON} />
-      </summary>
+    <ResultDisclosure title="What changes this estimate?">
       <div className="space-y-3 pb-4 text-sm">
         <p className="text-xs leading-relaxed text-muted-foreground">
           World Cup 2022 estimate for each alternative. The changes overlap and can’t be added together.
@@ -132,17 +148,13 @@ function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
           </p>
         )}
       </div>
-    </details>
+    </ResultDisclosure>
   );
 }
 
 function ModelDetails({ models }: { models: XPassPredictResponse[] }) {
   return (
-    <details className="border-t border-border">
-      <summary className={SUMMARY}>
-        Model details
-        <ChevronDown aria-hidden="true" className={DISCLOSURE_ICON} />
-      </summary>
+    <ResultDisclosure title="Model details">
       <div className="space-y-3 pb-4 text-xs leading-relaxed text-muted-foreground">
         {!models.length && <p>Model information appears with the estimate.</p>}
         {models.map((model) => (
@@ -154,7 +166,7 @@ function ModelDetails({ models }: { models: XPassPredictResponse[] }) {
           </div>
         ))}
       </div>
-    </details>
+    </ResultDisclosure>
   );
 }
 
@@ -184,67 +196,38 @@ export function XPassSimulator() {
       <div className="mx-auto w-full max-w-6xl">
         <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pass completion simulator</h1>
-          <label className="relative">
-            <span className="sr-only">Load an example</span>
-            <select
-              value=""
-              onChange={(event) => {
-                const example = EXAMPLES.find(({ label }) => label === event.target.value);
-                if (example) loadPass(example.pass);
-              }}
-              className={CONTROL + " cursor-pointer appearance-none pr-8 font-medium"}
-            >
-              <option value="" disabled>Load an example</option>
-              {EXAMPLES.map(({ label }) => <option key={label}>{label}</option>)}
-            </select>
-            <ChevronDown aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          </label>
+          <SimulatorDropdown
+            label="Load an example"
+            items={EXAMPLE_ITEMS}
+            value={null}
+            onChange={(value) => {
+              const example = EXAMPLES.find(({ label }) => label === value);
+              if (example) loadPass(example.pass);
+            }}
+          />
         </header>
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(290px,1fr)]">
           <section aria-label="Pass setup" className="rounded-xl border border-border bg-card p-3 sm:p-4">
-            <div className="mb-3 grid grid-cols-3 gap-2 sm:gap-3">
-              <label className="space-y-1">
-                <span className="block text-xs font-medium">Ball height</span>
-                <select
-                  value={pass.height_name}
-                  onChange={(event) => {
-                    const height_name = event.target.value as XPassHeight;
-                    setPass((current) => ({ ...current, height_name }));
-                  }}
-                  className={PITCH_CONTROL}
-                >
-                  {Object.entries(HEIGHTS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="block text-xs font-medium">Delivery</span>
-                <select
-                  value={pass.is_cross ? "cross" : "regular"}
-                  onChange={(event) => {
-                    const is_cross = event.target.value === "cross";
-                    setPass((current) => ({ ...current, is_cross }));
-                  }}
-                  className={PITCH_CONTROL}
-                >
-                  <option value="regular">Regular</option>
-                  <option value="cross">Cross</option>
-                </select>
-              </label>
-              <label className="space-y-1">
-                <span className="block text-xs font-medium">Pressure</span>
-                <select
-                  value={pass.under_pressure ? "yes" : "no"}
-                  onChange={(event) => {
-                    const under_pressure = event.target.value === "yes";
-                    setPass((current) => ({ ...current, under_pressure }));
-                  }}
-                  className={PITCH_CONTROL}
-                >
-                  <option value="no">None</option>
-                  <option value="yes">Pressed</option>
-                </select>
-              </label>
+            <div role="group" aria-label="Pass settings" className="mb-3 grid grid-cols-3 rounded-lg border border-border shadow-xs [&>button:first-of-type]:rounded-l-lg [&>button:last-of-type]:rounded-r-lg [&>button~button]:border-l">
+              <SimulatorDropdown
+                label="Ball height"
+                value={pass.height_name}
+                items={HEIGHTS}
+                onChange={(height_name) => setPass((current) => ({ ...current, height_name }))}
+              />
+              <SimulatorDropdown
+                label="Delivery"
+                value={pass.is_cross ? "cross" : "regular"}
+                items={DELIVERIES}
+                onChange={(delivery) => setPass((current) => ({ ...current, is_cross: delivery === "cross" }))}
+              />
+              <SimulatorDropdown
+                label="Pressure"
+                value={pass.under_pressure ? "pressed" : "none"}
+                items={PRESSURES}
+                onChange={(pressure) => setPass((current) => ({ ...current, under_pressure: pressure === "pressed" }))}
+              />
             </div>
             <PassPitch key={pitchRevision} pass={pass} onChange={drawPass} />
             <div className="mt-2 flex min-h-10 items-center justify-between gap-2">
