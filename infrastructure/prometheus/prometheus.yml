@@ -6,6 +6,10 @@ scrape_configs:
     static_configs:
       - targets: ["tactical-encoder:3001"]
 
+  - job_name: xpass-scorer
+    static_configs:
+      - targets: ["xpass-scorer:3003"]
+
   - job_name: fastapi
     static_configs:
       - targets: ["host.docker.internal:8000"]

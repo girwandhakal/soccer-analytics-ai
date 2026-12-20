@@ -5,5 +5,6 @@ addopts = "--strict-markers"
 markers = [
     "integration: requires a live PostgreSQL database with ingested World Cup 2022 data",
     "encoder: requires a running services/tactical_encoder HTTP server",
+    "xpass: requires a running services/xpass_scorer HTTP server",
     "eval: runs the tactical retrieval evaluation gate",
 ]

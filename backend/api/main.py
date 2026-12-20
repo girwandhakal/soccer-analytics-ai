@@ -16,7 +16,7 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from psycopg.rows import dict_row
 
 from backend.agents.graph import build_analyst_graph
-from backend.api import comparisons, dashboards, explorers, recommendations
+from backend.api import comparisons, dashboards, explorers, recommendations, xpass
 from backend.api.schemas import (
     AddDashboardWidgetRequest,
     ChartSpec,
@@ -44,6 +44,7 @@ from backend.api.schemas import (
     UpdateDashboardWidgetRequest,
 )
 from backend.services.inference_gateway import get_inference_gateway
+from backend.services.xpass_gateway import get_xpass_gateway
 from backend.tools.search_sequences import (
     SequenceNotFound,
     find_similar_sequences,
@@ -230,6 +231,7 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
     )
     app.state.graph = graph
     app.state.dsn = dsn
+    app.include_router(xpass.router)
 
     app.add_middleware(
         CORSMiddleware,
@@ -262,7 +264,11 @@ def create_app(graph: Any | None = None, dsn: str | None = None) -> FastAPI:
             database = tactical_db_status(dsn=app.state.dsn)
         except (psycopg.Error, ValueError):
             database = {"pgvector": False, "indexed_sequence_count": 0}
-        return SystemStatus(**database, **get_inference_gateway().readiness())
+        return SystemStatus(
+            **database,
+            **get_inference_gateway().readiness(),
+            xpass_scorer=get_xpass_gateway().readiness(),
+        )
 
     @app.post("/api/v1/sequences/search")
     def post_sequences_search(body: SequenceSearchRequest) -> SequenceSearchResponse:

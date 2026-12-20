@@ -815,3 +815,49 @@ export async function* streamConversationTurn(
     throw new Error("Stream ended before a response event arrived.");
   }
 }
+
+export type XPassHeight = "Ground Pass" | "Low Pass" | "High Pass";
+
+export type XPassDifficultyBand = "Easy" | "Medium" | "Hard" | "Very Hard";
+
+export type XPassPredictRequest = {
+  start_x: number;
+  start_y: number;
+  end_x: number;
+  end_y: number;
+  under_pressure: boolean;
+  height_name: XPassHeight;
+  is_cross: boolean;
+};
+
+export type XPassContribution = {
+  feature: string;
+  label: string;
+  value: number;
+  delta: number;
+};
+
+export type XPassPredictResponse = {
+  probability: number;
+  difficulty_band: XPassDifficultyBand;
+  derived_features: Record<string, number>;
+  contributions: XPassContribution[];
+  model_name: string;
+  model_version: string;
+  model_alias: string;
+  mlflow_run_id: string;
+  feature_schema_version: string;
+  dataset_revision: string;
+  elapsed_ms: number;
+};
+
+export function predictXPass(
+  payload: XPassPredictRequest,
+  signal?: AbortSignal,
+): Promise<XPassPredictResponse> {
+  return apiFetch<XPassPredictResponse>("/api/v1/xpass/predict", {
+    method: "POST",
+    body: JSON.stringify(payload),
+    signal,
+  });
+}

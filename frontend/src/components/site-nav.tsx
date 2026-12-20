@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useRef, useState, type ComponentType } from "react";
-import { ArrowLeftRight, LayoutDashboard, MessageSquare } from "lucide-react";
+import { ArrowLeftRight, Crosshair, LayoutDashboard, MessageSquare } from "lucide-react";
 import { useIsomorphicLayoutEffect } from "@/components/useIsomorphicLayoutEffect";
 import { cn } from "@/lib/utils";
 
-export type WorkspaceView = "chat" | "compare" | "dashboard";
+export type WorkspaceView = "chat" | "compare" | "dashboard" | "simulator";
 
 export type SquashToggleOption<T extends string> = {
   value: T;
@@ -17,6 +17,7 @@ const NAV_ITEMS: SquashToggleOption<WorkspaceView>[] = [
   { value: "chat", label: "Chat", icon: MessageSquare },
   { value: "compare", label: "Compare", icon: ArrowLeftRight },
   { value: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { value: "simulator", label: "Simulator", icon: Crosshair },
 ];
 
 type PillRect = {

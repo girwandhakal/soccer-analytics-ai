@@ -4,12 +4,14 @@ import { useCallback, useEffect, useState } from "react";
 import { AnalystChat } from "@/components/chat/analyst-chat";
 import { DashboardView } from "@/components/dashboard/dashboard-view";
 import { CompareView } from "@/components/compare/compare-view";
+import { XPassSimulator } from "@/components/simulator/xpass-simulator";
 import { NavPills, type WorkspaceView } from "@/components/site-nav";
 import { cn } from "@/lib/utils";
 
 export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) {
   const [view, setView] = useState<WorkspaceView>(initialView);
   const [hasVisitedCompare, setHasVisitedCompare] = useState(initialView === "compare");
+  const [hasVisitedSimulator, setHasVisitedSimulator] = useState(initialView === "simulator");
 
   useEffect(() => {
     const onPopState = () => {
@@ -17,9 +19,12 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
         ? "dashboard"
         : window.location.pathname.startsWith("/compare")
           ? "compare"
-          : "chat";
+          : window.location.pathname.startsWith("/simulator")
+            ? "simulator"
+            : "chat";
       setView(next);
       if (next === "compare") setHasVisitedCompare(true);
+      if (next === "simulator") setHasVisitedSimulator(true);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -28,6 +33,7 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
   const switchView = useCallback((next: WorkspaceView) => {
     setView(next);
     if (next === "compare") setHasVisitedCompare(true);
+    if (next === "simulator") setHasVisitedSimulator(true);
     const targetPath = next === "chat" ? "/" : "/" + next;
     if (window.location.pathname !== targetPath) {
       window.history.pushState(null, "", targetPath);
@@ -76,6 +82,17 @@ export function WorkspaceShell({ initialView }: { initialView: WorkspaceView }) 
           isVisible={view === "dashboard"}
           onNavigateChat={() => switchView("chat")}
         />
+      </div>
+
+      <div
+        aria-hidden={view !== "simulator"}
+        inert={view !== "simulator"}
+        className={cn(
+          "absolute inset-0 motion-safe:transition-opacity motion-safe:duration-200",
+          view === "simulator" ? "z-10 opacity-100" : "pointer-events-none z-0 opacity-0",
+        )}
+      >
+        {hasVisitedSimulator && <XPassSimulator />}
       </div>
     </div>
   );

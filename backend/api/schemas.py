@@ -139,6 +139,51 @@ class SequenceSearchResponse(BaseModel):
     cache_hit: bool = False
 
 
+class XPassScorerStatus(BaseModel):
+    ready: bool = False
+    circuit_breaker: Literal["closed", "open", "half_open"] = "closed"
+    model_version: str | None = None
+    model_alias: str | None = None
+    mlflow_run_id: str | None = None
+
+
+class XPassPredictRequest(BaseModel):
+    start_x: float = Field(ge=0.0, le=120.0)
+    start_y: float = Field(ge=0.0, le=80.0)
+    end_x: float = Field(ge=0.0, le=120.0)
+    end_y: float = Field(ge=0.0, le=80.0)
+    under_pressure: bool = False
+    height_name: Literal["Ground Pass", "Low Pass", "High Pass"] = "Ground Pass"
+    is_cross: bool = False
+
+    @model_validator(mode="after")
+    def _non_zero_length(self) -> "XPassPredictRequest":
+        if abs(self.end_x - self.start_x) <= 1e-6 and abs(self.end_y - self.start_y) <= 1e-6:
+            raise ValueError("Pass start and end coordinates must be distinct.")
+        return self
+
+
+class XPassContribution(BaseModel):
+    feature: str
+    label: str
+    value: float
+    delta: float
+
+
+class XPassPredictResponse(BaseModel):
+    probability: float
+    difficulty_band: Literal["Easy", "Medium", "Hard", "Very Hard"]
+    derived_features: dict[str, float]
+    contributions: list[XPassContribution]
+    model_name: str
+    model_version: str
+    model_alias: str
+    mlflow_run_id: str
+    feature_schema_version: str
+    dataset_revision: str
+    elapsed_ms: float
+
+
 class SystemStatus(BaseModel):
     pgvector: bool
     valkey: bool
@@ -146,6 +191,7 @@ class SystemStatus(BaseModel):
     indexed_sequence_count: int
     circuit_breaker: Literal["closed", "open", "half_open"]
     model_version: str
+    xpass_scorer: XPassScorerStatus | None = None
 
 
 class ComparisonRequest(BaseModel):
