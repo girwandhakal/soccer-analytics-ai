@@ -1,6 +1,118 @@
-# Soccer Analytics AI
+# <img src="frontend/src/app/icon.svg" alt="" width="28" height="28" align="absmiddle" /> Soccer Analytics AI
 
-Explore the 2022 FIFA World Cup with player, team, and match data from [StatsBomb Open Data](https://github.com/hudl/open-data). Chat uses the same tournament data.
+A full-stack soccer analytics platform for the 2022 FIFA World Cup built on [StatsBomb Open Data](https://github.com/hudl/open-data). It combines an agentic natural-language-to-SQL analyst, hybrid vector tactical search, player and team comparisons, and custom exportable dashboards.
+
+<p>
+  <a href="#features">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#engineering-overview">Engineering</a> ·
+  <a href="#first-time-setup">First-time setup</a> ·
+  <a href="#run-locally">Run locally</a>
+</p>
+
+---
+
+## Features
+
+- **Analyst Chat (Text-to-SQL):** Ask statistical or tactical questions in plain English. Multi-turn conversations carry entities and filters across follow-ups, validate generated SQL before execution, recover from query errors, and stream intermediate reasoning steps over SSE.
+- **Tactical Possession Search & Replay:** Search World Cup possessions by natural-language description or find structurally similar plays. Results replay on an interactive pitch with event markers and optional StatsBomb 360° freeze frames.
+- **Comparison Workbench:** Compare players and teams side by side with stage and positional cohort filters, per-90 differences, percentile benchmarks, paired shot maps, and radar/pizza charts.
+- **Visualizations:** Structured, validated chart specs rendered with ECharts and D3/SVG—including shot maps, pass networks, pass sonars, pitch heatmaps, xG timelines, quadrant scatters, pizza/radar charts, KPI cards, and tables.
+- **Custom Dashboards & PDF Export:** Pin visuals from Chat or Compare onto a draggable, resizable grid persisted in PostgreSQL, organize multiple dashboards, and export layouts to multi-page PDFs client-side.
+- **Saved History & Prompt Suggestions:** Reload prior conversations with their charts and reasoning steps, and explore supported queries through context-aware prompt suggestions.
+
+---
+
+## Architecture
+
+```mermaid
+%%{init: {'theme': 'neutral'}}%%
+flowchart LR
+    UI["Next.js Web App<br/>ECharts · D3 · pdfmake"] -->|REST / SSE| API["FastAPI Backend"]
+    API --> Agent["LangGraph Analyst"]
+    API --> Search["Hybrid Tactical Search"]
+    Agent --> SQL["SQLGlot Gate<br/>Read-only SQL"]
+    Agent --> LLM["OpenAI API"]
+    Agent --> Search
+    Search --> GW["Inference Gateway<br/>Cache & Circuit Breaker"]
+    GW --> Cache[("Valkey")]
+    GW --> Encoder["BentoML · ONNX Runtime<br/>bge-small-en-v1.5"]
+    SQL --> DB[("PostgreSQL + pgvector")]
+    Search --> DB
+    ETL["Batch Ingestion Pipeline"] --> DB
+    API -.->|metrics| Prom["Prometheus & Grafana"]
+    Encoder -.->|metrics| Prom
+```
+
+---
+
+## Engineering Overview
+
+### Data Engineering
+
+<p align="center">
+  <img src="assets/readme/data-pipeline.svg" alt="Medallion data pipeline flowchart: StatsBomb JSON to raw, core, analytics, and pgvector schemas" width="100%" />
+</p>
+
+- **Medallion Architecture:** Raw StatsBomb JSON payloads are preserved in `raw`, normalized into relational tables in `core`, aggregated into approved reporting tables and views in `analytics`, and indexed for retrieval in `ai`.
+- **Idempotent Batch Ingestion:** Migrations and loaders run inside transactional, repeatable stages using PostgreSQL bulk `COPY` for large event tables.
+- **Shared Metric Catalog:** A versioned JSON catalog defines formulas, exclusions, role buckets, and per-90 rules once so chat queries, comparisons, and dashboards stay consistent.
+- **Event-Derived Data Fixes:** Player on-pitch intervals are reconstructed from match events rather than unreliable raw lineup spans, and off-pitch 360° broadcast coordinates are preserved without clipping.
+
+<p align="center">
+  <img src="assets/readme/pitch-diagram.svg" alt="Minimalist black-and-white pitch schematic showing attacking direction normalization and 360 freeze-frame markers" width="100%" />
+</p>
+
+### ML & Retrieval Engineering
+
+- **Dual-Index Hybrid Search:** Possessions are indexed in `pgvector` using both dense text embeddings (BGE semantic model served via ONNX) and standardized spatial feature vectors, combined with **Reciprocal Rank Fusion (RRF)** and HNSW indexing.
+- **ONNX Model Serving:** The text encoder is exported to ONNX with checksum verification and served through a dedicated **BentoML** microservice with dynamic batching and health/readiness probes.
+- **Resilience & Graceful Degradation:** An inference gateway wraps encoder calls with **Valkey** caching and a circuit breaker. If the encoder is unavailable, search falls back automatically to PostgreSQL full-text search (`tsvector` + GIN).
+- **Metric Re-ranking:** Explicit requests for fastest, longest, highest-xG, or pass-count plays reorder candidate matches using underlying event statistics.
+
+### Agentic AI & SQL Safety
+
+```mermaid
+%%{init: {'theme': 'neutral'}}%%
+flowchart TD
+    Start(["User Turn"]) --> Load["Load Session & Context"]
+    Load --> Plan["Resolve Entities & Route Intent"]
+    Plan --> Search["Tactical Search"]
+    Plan --> Spatial["Pitch Visual Tools"]
+    Plan --> Compare["Comparison Tool"]
+    Plan --> Gen["Generate SQL"]
+    Gen --> Gate["AST Validation & Read-Only Execution"]
+    Gate -->|retry on error| Gen
+    Gate --> Synth["Synthesize Answer & Charts"]
+    Search --> Synth
+    Spatial --> Synth
+    Compare --> Synth
+    Synth --> Save["Persist Turn & Stream SSE"]
+```
+
+- **LangGraph Orchestration:** Stateful workflow with entity resolution, intent routing, bounded SQL repair, and structured error handling.
+- **Defense-in-Depth SQL Gate:** Generated queries pass **SQLGlot** AST parsing (single read-only `SELECT`/`UNION`, approved `analytics` relations only, blocked write/unsafe nodes) and execute inside a read-only PostgreSQL transaction under a restricted database role.
+- **Idempotent Streaming API:** FastAPI streams reasoning progress and final validated responses over SSE, with PostgreSQL-backed turn locking for safe retries and per-turn token/cost tracking.
+
+### Observability, Evaluation & CI
+
+- **Monitoring:** Prometheus scrapes FastAPI and BentoML endpoints into a pre-provisioned Grafana dashboard tracking request rate, stage latency, cache hit ratio, encoder batch sizes, and circuit breaker state.
+- **Evaluation Gate:** Automated retrieval evaluation benchmarks golden query sets for Recall, MRR, filter compliance, and cold/warm latency.
+- **CI/CD:** Path-filtered GitHub Actions workflows run backend unit tests, PostgreSQL/`pgvector` migration and role-isolation checks, frontend lint/type-check/build, Docker encoder smoke tests, and a two-tier retrieval evaluation gate (synthetic PR fixture set + full World Cup nightly suite).
+
+---
+
+## Tech Stack
+
+| Layer | Technologies |
+| --- | --- |
+| **Frontend** | Next.js, React, TypeScript, Tailwind CSS, `assistant-ui`, ECharts, D3, `react-grid-layout`, `pdfmake`, Zustand |
+| **Backend & Agents** | Python, FastAPI, Pydantic, LangGraph, OpenAI API, SQLGlot, `psycopg` |
+| **Data & Vector Store** | PostgreSQL with `pgvector` (HNSW, `tsvector`/GIN), StatsBomb Open Data |
+| **ML Serving & Cache** | BentoML, ONNX Runtime, `BAAI/bge-small-en-v1.5`, NumPy, `scikit-learn`, Valkey |
+| **Observability & CI** | Prometheus, Grafana, Docker Compose, GitHub Actions, `pytest` |
+
+---
 
 ## Run locally
 
@@ -24,18 +136,35 @@ npm run dev
 
 Open [the app](http://localhost:3000). Check the database connection at [API health](http://127.0.0.1:8000/api/v1/health).
 
+---
+
 ## First-time setup
 
-Install Python 3.13, Node.js 24 with npm, Git, and PostgreSQL. Run these commands from the repository root in PowerShell.
+Install Python 3.13, Node.js 24 with npm, Git, and PostgreSQL (or Docker Desktop for the containerized `pgvector`, Valkey, encoder, and monitoring services). Run these commands from the repository root in PowerShell.
 
 ```powershell
 py -3.13 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install fastapi "uvicorn[standard]" "psycopg[binary]" langgraph langchain-openai sqlglot
+python -m pip install -r requirements-dev.txt "uvicorn[standard]"
 npm --prefix frontend ci
 ```
 
-Start PostgreSQL and create a database. If you already have a database for this project, use its connection URL and skip `createdb`.
+### Option A · Docker Compose (includes `pgvector` and Valkey)
+
+```powershell
+Copy-Item .env.example .env
+docker compose up -d
+```
+
+Add your `OPENAI_API_KEY` to `.env`. To also start the BentoML encoder and Prometheus/Grafana stack:
+
+```powershell
+docker compose --profile serving --profile observability up -d
+```
+
+### Option B · Local PostgreSQL
+
+Start PostgreSQL (with `pgvector` installed for migration `008`) and create a database. If you already have a database for this project, use its connection URL and skip `createdb`.
 
 ```powershell
 createdb -h 127.0.0.1 -U postgres world_cup_2022
@@ -63,4 +192,56 @@ python -m data.ingestion.load_core
 python -m data.ingestion.build_analytics
 ```
 
+### Build tactical sequence embeddings (optional)
+
+With the `tactical-encoder` service running (or pass `--offline-onnx` after exporting local ONNX artifacts):
+
+```powershell
+python -m data.ingestion.build_sequences
+```
+
 Start both servers using the commands under [Run locally](#run-locally).
+
+---
+
+## Testing & Evaluation
+
+```powershell
+# Unit tests (no database or encoder required)
+python -m pytest -m "not integration and not encoder and not eval"
+
+# Integration tests against PostgreSQL
+python -m pytest -m integration
+
+# Live encoder contract tests
+python -m pytest -m encoder
+
+# Tactical retrieval evaluation
+python -m evaluation.tactical_search.run_eval --golden evaluation/tactical_search/golden_queries.json
+```
+
+---
+
+## Repository Structure
+
+```text
+.
+├── .github/workflows/           # CI and tactical retrieval eval gate
+├── assets/readme/               # Monochrome SVG diagrams for README
+├── backend/                     # FastAPI, LangGraph agent, SQL gate, tools, inference gateway
+├── data/                        # Ingestion pipeline, migrations, metric catalog, scaler artifact
+├── evaluation/tactical_search/  # Golden queries, synthetic PR fixtures, eval runner
+├── frontend/                    # Next.js app (Chat, Compare, Dashboard, visualizations)
+├── infrastructure/              # Prometheus config and Grafana dashboard
+├── services/tactical_encoder/   # BentoML + ONNX Runtime embedding service
+├── tests/                       # Unit, integration, encoder, and eval tests
+├── docker-compose.yml           # Local data, serving, and observability services
+├── ARCHITECTURE.md              # Architecture and service contracts
+└── CHANGELOG.md                 # Release notes
+```
+
+---
+
+## Attribution
+
+Match, event, lineup, and 360° data are sourced from [StatsBomb Open Data](https://github.com/hudl/open-data) (2022 FIFA World Cup). Follow StatsBomb's attribution guidelines when publishing or sharing derived outputs.

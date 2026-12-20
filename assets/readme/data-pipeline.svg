@@ -1,0 +1,47 @@
+<svg width="960" height="160" viewBox="0 0 960 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 9 5 L 0 9 z" fill="#171717"/>
+    </marker>
+  </defs>
+
+  <rect width="960" height="160" fill="#ffffff"/>
+
+  <!-- Box 1: Source -->
+  <rect x="20" y="34" width="156" height="92" rx="4" fill="#fafafa" stroke="#171717" stroke-width="1.25"/>
+  <text x="98" y="65" text-anchor="middle" fill="#171717" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13" font-weight="600">StatsBomb JSON</text>
+  <text x="98" y="87" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Matches, events,</text>
+  <text x="98" y="102" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">lineups &amp; 360°</text>
+
+  <line x1="176" y1="80" x2="208" y2="80" stroke="#171717" stroke-width="1.25" marker-end="url(#arr)"/>
+
+  <!-- Box 2: Bronze -->
+  <rect x="212" y="34" width="156" height="92" rx="4" fill="#fafafa" stroke="#171717" stroke-width="1.25"/>
+  <text x="290" y="65" text-anchor="middle" fill="#171717" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600">raw</text>
+  <text x="290" y="87" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Bronze JSONB</text>
+  <text x="290" y="102" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">replayable snapshots</text>
+
+  <line x1="368" y1="80" x2="400" y2="80" stroke="#171717" stroke-width="1.25" marker-end="url(#arr)"/>
+
+  <!-- Box 3: Silver -->
+  <rect x="404" y="34" width="156" height="92" rx="4" fill="#fafafa" stroke="#171717" stroke-width="1.25"/>
+  <text x="482" y="65" text-anchor="middle" fill="#171717" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600">core</text>
+  <text x="482" y="87" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Silver relational</text>
+  <text x="482" y="102" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">normalized schema</text>
+
+  <line x1="560" y1="80" x2="592" y2="80" stroke="#171717" stroke-width="1.25" marker-end="url(#arr)"/>
+
+  <!-- Box 4: Gold -->
+  <rect x="596" y="34" width="156" height="92" rx="4" fill="#171717" stroke="#171717" stroke-width="1.25"/>
+  <text x="674" y="65" text-anchor="middle" fill="#ffffff" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600">analytics</text>
+  <text x="674" y="87" text-anchor="middle" fill="#d4d4d4" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Gold metrics &amp; views</text>
+  <text x="674" y="102" text-anchor="middle" fill="#a3a3a3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">read-only SQL layer</text>
+
+  <line x1="752" y1="80" x2="784" y2="80" stroke="#171717" stroke-width="1.25" marker-end="url(#arr)"/>
+
+  <!-- Box 5: Vectors / AI -->
+  <rect x="788" y="34" width="152" height="92" rx="4" fill="#fafafa" stroke="#171717" stroke-width="1.25"/>
+  <text x="864" y="65" text-anchor="middle" fill="#171717" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="600">ai / pgvector</text>
+  <text x="864" y="87" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">Text &amp; spatial vectors,</text>
+  <text x="864" y="102" text-anchor="middle" fill="#525252" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="11">chats &amp; dashboards</text>
+</svg>
