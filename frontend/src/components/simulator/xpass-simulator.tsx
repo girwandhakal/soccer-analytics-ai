@@ -3,6 +3,7 @@
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from "@/components/collapsible-root";
+import { SquashPillToggle } from "@/components/site-nav";
 import { Button } from "@/components/ui/button";
 import { PassPitch, type PassGeometry } from "@/components/simulator/pass-pitch";
 import { SimulatorDropdown } from "@/components/simulator/simulator-dropdown";
@@ -46,10 +47,6 @@ const HEIGHTS = [
 const DELIVERIES = [
   { value: "regular", label: "Regular" },
   { value: "cross", label: "Cross" },
-] as const;
-const PRESSURES = [
-  { value: "none", label: "None" },
-  { value: "pressed", label: "Pressed" },
 ] as const;
 const SIGNED_POINTS = new Intl.NumberFormat("en-US", {
   signDisplay: "exceptZero", minimumFractionDigits: 1, maximumFractionDigits: 1,
@@ -198,6 +195,7 @@ export function XPassSimulator() {
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pass completion simulator</h1>
           <SimulatorDropdown
             label="Load an example"
+            align="end"
             items={EXAMPLE_ITEMS}
             value={null}
             onChange={(value) => {
@@ -209,25 +207,39 @@ export function XPassSimulator() {
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(290px,1fr)]">
           <section aria-label="Pass setup" className="rounded-xl border border-border bg-card p-3 sm:p-4">
-            <div role="group" aria-label="Pass settings" className="mb-3 grid grid-cols-3 rounded-lg border border-border shadow-xs [&>button:first-of-type]:rounded-l-lg [&>button:last-of-type]:rounded-r-lg [&>button~button]:border-l">
-              <SimulatorDropdown
-                label="Ball height"
-                value={pass.height_name}
-                items={HEIGHTS}
-                onChange={(height_name) => setPass((current) => ({ ...current, height_name }))}
-              />
-              <SimulatorDropdown
-                label="Delivery"
-                value={pass.is_cross ? "cross" : "regular"}
-                items={DELIVERIES}
-                onChange={(delivery) => setPass((current) => ({ ...current, is_cross: delivery === "cross" }))}
-              />
-              <SimulatorDropdown
-                label="Pressure"
-                value={pass.under_pressure ? "pressed" : "none"}
-                items={PRESSURES}
-                onChange={(pressure) => setPass((current) => ({ ...current, under_pressure: pressure === "pressed" }))}
-              />
+            <div role="group" aria-label="Pass settings" className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2">
+              <div className="basis-full sm:basis-auto">
+                <span className="block text-xs font-medium text-muted-foreground">Ball height</span>
+                <div className="flex h-10 items-center">
+                  <SquashPillToggle<XPassHeight>
+                    size="sm"
+                    ariaLabel="Ball height"
+                    value={pass.height_name}
+                    items={HEIGHTS}
+                    onChange={(height_name) => setPass((current) => ({ ...current, height_name }))}
+                  />
+                </div>
+              </div>
+              <div>
+                <span className="mb-0.5 block text-xs font-medium text-muted-foreground">Delivery</span>
+                <SimulatorDropdown
+                  label="Delivery"
+                  value={pass.is_cross ? "cross" : "regular"}
+                  items={DELIVERIES}
+                  onChange={(delivery) => setPass((current) => ({ ...current, is_cross: delivery === "cross" }))}
+                />
+              </div>
+              <button
+                type="button"
+                aria-pressed={pass.under_pressure}
+                onClick={() => setPass((current) => ({ ...current, under_pressure: !current.under_pressure }))}
+                className="group flex h-10 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-sm font-medium hover:bg-secondary"
+              >
+                <span aria-hidden="true" className="flex h-4 w-7 shrink-0 items-center rounded-full border border-input bg-secondary px-0.5 group-aria-pressed:border-primary group-aria-pressed:bg-primary">
+                  <span className="size-2.5 shrink-0 rounded-full bg-muted-foreground motion-safe:transition-transform group-aria-pressed:translate-x-3 group-aria-pressed:bg-primary-foreground" />
+                </span>
+                Under pressure
+              </button>
             </div>
             <PassPitch key={pitchRevision} pass={pass} onChange={drawPass} />
             <div className="mt-2 flex min-h-10 items-center justify-between gap-2">
