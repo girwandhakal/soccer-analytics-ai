@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from "@/components/collapsible-root";
 import { Button } from "@/components/ui/button";
@@ -88,7 +88,7 @@ function ResultDisclosure({ title, children }: { title: string; children: ReactN
   );
 }
 
-function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
+function EstimateChanges({ score, dataset }: { score?: XPassPredictResponse; dataset: string }) {
   const alternatives: Record<string, string> = {
     length: "Use a typical pass distance",
     ends_in_box: "Aim short of the box",
@@ -107,7 +107,7 @@ function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
     <ResultDisclosure title="What changes this estimate?">
       <div className="space-y-3 pb-4 text-sm">
         <p className="text-xs leading-relaxed text-muted-foreground">
-          World Cup 2022 estimate for each alternative. The changes overlap and can’t be added together.
+          {dataset} estimate for each alternative. The changes overlap and can’t be added together.
         </p>
         {changes?.length ? (
           <dl className="space-y-2">
@@ -130,17 +130,15 @@ function EstimateChanges({ score }: { score?: XPassPredictResponse }) {
   );
 }
 
-function ModelDetails({ models }: { models: XPassPredictResponse[] }) {
+function TrainingData({ models }: { models: XPassPredictResponse[] }) {
   return (
-    <ResultDisclosure title="Model details">
+    <ResultDisclosure title="Training data">
       <div className="space-y-3 pb-4 text-xs leading-relaxed text-muted-foreground">
-        {!models.length && <p>Model information appears with the estimate.</p>}
+        {!models.length && <p>Training data appears with the estimate.</p>}
         {models.map((model) => (
           <div key={model.model_alias}>
-            <p className="font-medium text-foreground">{model.display_label ?? model.model_version}</p>
+            <p className="font-medium text-foreground">{model.display_label ?? (model.model_alias === "champion" ? "World Cup 2022" : "External open data")}</p>
             {model.train_pass_count != null && <p>{model.train_pass_count.toLocaleString("en-US")} open-play passes</p>}
-            <p>{model.model_version}</p>
-            <p className="break-all">Run {model.mlflow_run_id}</p>
           </div>
         ))}
       </div>
@@ -149,13 +147,13 @@ function ModelDetails({ models }: { models: XPassPredictResponse[] }) {
 }
 
 export function XPassSimulator() {
-  const comparisonId = useId();
   const [pass, setPass] = useState(DEFAULT_PASS);
   const [pitchRevision, setPitchRevision] = useState(0);
-  const [compare, setCompare] = useState(false);
+  const [mode, setMode] = useState<"champion" | "challenger" | "both">("champion");
+  const compare = mode === "both";
   const [retry, setRetry] = useState(0);
-  const champion = usePassScore(pass, "champion", retry);
-  const challenger = usePassScore(compare ? pass : null, "challenger", retry);
+  const champion = usePassScore(mode === "challenger" ? null : pass, "champion", retry);
+  const challenger = usePassScore(mode === "champion" ? null : pass, "challenger", retry);
   const score = champion?.prediction;
   const external = challenger?.prediction;
   const distance = Math.hypot(pass.end_x - pass.start_x, pass.end_y - pass.start_y);
@@ -233,7 +231,7 @@ export function XPassSimulator() {
             <h2 className="text-lg font-semibold tracking-tight">Estimated completion</h2>
             <div className="mt-4 mb-4 min-h-24" aria-live="polite" aria-atomic="true">
               <div className={cn(compare && "grid grid-cols-2 gap-3")}>
-                <div>
+                {mode !== "challenger" && <div>
                   <p className="mb-1 text-sm font-medium text-muted-foreground">World Cup 2022</p>
                   {score ? (
                     <Probability score={score} compact={compare} />
@@ -242,19 +240,17 @@ export function XPassSimulator() {
                       {champion?.failed ? "World Cup estimate unavailable." : "Scoring pass…"}
                     </p>
                   )}
-                </div>
-                <div id={comparisonId} hidden={!compare} className="border-l border-border pl-3">
-                  {compare && <>
+                </div>}
+                {mode !== "champion" && <div className={cn(compare && "border-l border-border pl-3")}>
                     <p className="mb-1 text-sm font-medium text-muted-foreground">External</p>
                     {external ? (
-                      <Probability score={external} compact />
+                      <Probability score={external} compact={compare} />
                     ) : (
                       <p className="py-3 text-sm text-muted-foreground">
                         {challenger?.failed ? "External estimate unavailable." : "Scoring pass…"}
                       </p>
                     )}
-                  </>}
-                </div>
+                </div>}
               </div>
               {score && external && (
                 <p className="mt-3 flex flex-wrap justify-between gap-1 border-t border-border pt-3 text-sm text-muted-foreground">
@@ -268,22 +264,29 @@ export function XPassSimulator() {
               )}
             </div>
             <div className="mb-4 flex flex-wrap items-center gap-1">
-              <Button
-                type="button"
-                variant="outline"
-                className="min-h-10"
-                aria-expanded={compare}
-                aria-controls={comparisonId}
-                onClick={() => setCompare(!compare)}
-              >
-                {compare ? "Hide external comparison" : "Compare with external model"}
-              </Button>
+              <div role="group" aria-label="Scoring model" className="grid h-10 w-full grid-cols-[1.4fr_1fr_0.7fr] gap-0.5 rounded-lg border border-border p-0.5">
+                {([
+                  ["champion", "WC 2022"],
+                  ["challenger", "External"],
+                  ["both", "Both"],
+                ] as const).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={mode === value}
+                    onClick={() => setMode(value)}
+                    className="cursor-pointer rounded-md px-1 text-sm text-muted-foreground hover:bg-secondary/60 aria-pressed:bg-secondary aria-pressed:font-medium aria-pressed:text-foreground"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {(champion?.failed || challenger?.failed) && (
                 <Button type="button" variant="ghost" onClick={() => setRetry((attempt) => attempt + 1)}>Try again</Button>
               )}
             </div>
-            <EstimateChanges score={score} />
-            <ModelDetails models={[score, external].filter((model) => model != null)} />
+            <EstimateChanges score={mode === "challenger" ? external : score} dataset={mode === "challenger" ? "External" : "World Cup 2022"} />
+            <TrainingData models={[score, external].filter((model) => model != null)} />
           </aside>
         </div>
       </div>
