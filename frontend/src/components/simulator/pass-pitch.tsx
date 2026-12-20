@@ -1,14 +1,22 @@
 "use client";
 
-import { useId, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { SoccerPitch } from "@/components/charts/soccer-pitch";
-import { Button } from "@/components/ui/button";
 import type { XPassPredictRequest } from "@/lib/api";
 
-export type Endpoint = "start" | "end";
-type Point = { x: number; y: number };
+export type PassGeometry = Pick<XPassPredictRequest, "start_x" | "start_y" | "end_x" | "end_y">;
 
-const ENDPOINTS = [{ key: "start", label: "Start" }, { key: "end", label: "Target" }] as const;
+type Point = { x: number; y: number };
+type Endpoint = "start" | "target";
+type Path = Record<Endpoint, Point>;
+type Gesture = {
+  pointerId: number;
+  origin: Point;
+  screen: Point;
+  endpoint?: Endpoint;
+};
+
+const ENDPOINTS = ["start", "target"] as const;
 const PITCH_INK = "#304b42";
 const ARROW_STEPS: Record<string, Point> = {
   ArrowUp: { x: 0, y: -1 },
@@ -17,148 +25,202 @@ const ARROW_STEPS: Record<string, Point> = {
   ArrowRight: { x: 1, y: 0 },
 };
 
-function pitchPoint(event: MouseEvent<SVGGraphicsElement>): Point | undefined {
+function normalize({ x, y }: Point): Point {
+  return {
+    x: Math.round(Math.max(0, Math.min(120, x)) * 2) / 2,
+    y: Math.round(Math.max(0, Math.min(80, y)) * 2) / 2,
+  };
+}
+
+function pitchPoint(event: PointerEvent<SVGGElement>): Point | undefined {
   const matrix = event.currentTarget.getScreenCTM();
-  // The inverse transform also accounts for scaling and margins in the SVG viewBox.
+  // Invert the SVG transform so the same gesture works at every pitch size.
   return matrix ? new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse()) : undefined;
+}
+
+function isDrag(event: PointerEvent<SVGGElement>, gesture: Gesture) {
+  return Math.hypot(event.clientX - gesture.screen.x, event.clientY - gesture.screen.y) >= 5;
+}
+
+function PassArrow({ path, markerId }: { path: Path; markerId: string }) {
+  const { start, target } = path;
+  const dx = target.x - start.x;
+  const dy = target.y - start.y;
+  const distance = Math.hypot(dx, dy);
+  const trim = distance > 0 ? Math.min(2.7 / distance, 0.4) : 0;
+  return (
+    <line
+      x1={start.x}
+      y1={start.y}
+      x2={target.x - dx * trim}
+      y2={target.y - dy * trim}
+      stroke={PITCH_INK}
+      strokeWidth={0.95}
+      strokeLinecap="round"
+      markerEnd={distance >= 4 ? "url(#" + markerId + ")" : undefined}
+    />
+  );
 }
 
 export function PassPitch({
   pass,
-  onMove,
+  onChange,
 }: {
-  pass: XPassPredictRequest;
-  onMove: (endpoint: Endpoint, x: number, y: number) => void;
+  pass: PassGeometry;
+  onChange: (geometry: PassGeometry) => void;
 }) {
   const markerId = useId();
-  const hintId = useId();
-  const [placement, setPlacement] = useState<Endpoint>();
-  const drag = useRef<{ pointerId: number; offset: Point } | null>(null);
-  const dx = pass.end_x - pass.start_x;
-  const dy = pass.end_y - pass.start_y;
-  const distance = Math.hypot(dx, dy);
-  const trim = Math.min(2.7 / distance, 0.65);
+  const keyboardHintId = useId();
+  const [tapStart, setTapStart] = useState<Point>();
+  const [preview, setPreview] = useState<Path>();
+  const gestureRef = useRef<Gesture | null>(null);
+  const path: Path = { start: { x: pass.start_x, y: pass.start_y }, target: { x: pass.end_x, y: pass.end_y } };
 
-  function grab(event: PointerEvent<SVGGElement>, point: Point) {
-    if (event.button !== 0 || !event.isPrimary) return;
-    const cursor = pitchPoint(event);
-    if (!cursor) return;
+  function commit({ start, target }: Path) {
+    if (start.x === target.x && start.y === target.y) return;
+    if (start.x === pass.start_x && start.y === pass.start_y && target.x === pass.end_x && target.y === pass.end_y) return;
+    onChange({ start_x: start.x, start_y: start.y, end_x: target.x, end_y: target.y });
+  }
+
+  function begin(event: PointerEvent<SVGGElement>) {
+    if (!event.isPrimary || event.button !== 0) return;
+    const point = pitchPoint(event);
+    if (!point) return;
+    const handle = event.target instanceof Element ? event.target.closest("[data-endpoint]") : null;
+    const endpoint = tapStart ? undefined : ENDPOINTS.find((key) => key === handle?.getAttribute("data-endpoint"));
+    if (!endpoint) event.currentTarget.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { pointerId: event.pointerId, offset: { x: point.x - cursor.x, y: point.y - cursor.y } };
+    gestureRef.current = { pointerId: event.pointerId, origin: point, screen: { x: event.clientX, y: event.clientY }, endpoint };
   }
 
-  function move(event: PointerEvent<SVGGElement>, endpoint: Endpoint) {
-    const active = drag.current;
-    if (active?.pointerId !== event.pointerId) return;
-    const cursor = pitchPoint(event);
-    if (cursor) onMove(endpoint, cursor.x + active.offset.x, cursor.y + active.offset.y);
+  function gesturePath(gesture: Gesture, point: Point): Path {
+    const { endpoint, origin } = gesture;
+    if (!endpoint) return { start: normalize(origin), target: normalize(point) };
+    // Keep the original grip offset so grabbing the edge of a handle doesn't snap it to the pointer.
+    const anchor = path[endpoint];
+    return { ...path, [endpoint]: normalize({ x: anchor.x + point.x - origin.x, y: anchor.y + point.y - origin.y }) };
   }
 
-  function nudge(event: KeyboardEvent<HTMLButtonElement>, endpoint: Endpoint) {
-    if (event.key === "Escape") setPlacement(undefined);
+  function move(event: PointerEvent<SVGGElement>) {
+    const gesture = gestureRef.current;
+    if (gesture?.pointerId !== event.pointerId) return;
+    const point = pitchPoint(event);
+    setPreview(point && isDrag(event, gesture) ? gesturePath(gesture, point) : undefined);
+  }
+
+  function clearGesture() {
+    gestureRef.current = null;
+    setPreview(undefined);
+  }
+
+  function finish(event: PointerEvent<SVGGElement>) {
+    const gesture = gestureRef.current;
+    if (gesture?.pointerId !== event.pointerId) return;
+    const point = pitchPoint(event);
+    clearGesture();
+    if (!point) return;
+    if (isDrag(event, gesture)) {
+      commit(gesturePath(gesture, point));
+      setTapStart(undefined);
+    } else if (!gesture.endpoint) {
+      const target = normalize(point);
+      if (tapStart) {
+        if (target.x === tapStart.x && target.y === tapStart.y) return;
+        commit({ start: tapStart, target });
+        setTapStart(undefined);
+      } else {
+        setTapStart(target);
+      }
+    }
+  }
+
+  function nudge(event: KeyboardEvent<SVGGElement>, endpoint: Endpoint) {
     const step = ARROW_STEPS[event.key];
     if (!step) return;
     event.preventDefault();
+    setTapStart(undefined);
     const stride = event.shiftKey ? 5 : 0.5;
-    const x = endpoint === "start" ? pass.start_x : pass.end_x;
-    const y = endpoint === "start" ? pass.start_y : pass.end_y;
-    onMove(endpoint, x + step.x * stride, y + step.y * stride);
+    const { x, y } = path[endpoint];
+    commit({ ...path, [endpoint]: normalize({ x: x + step.x * stride, y: y + step.y * stride }) });
   }
 
+  const shown = preview ?? path;
   return (
     <>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5">
-        <p id={hintId} aria-live="polite" className="text-sm text-muted-foreground">
-          {placement
-            ? "Pick a " + (placement === "start" ? "start" : "target") + " on the pitch, or use the arrow keys."
-            : "Drag Start or Target to change the pass."}
-        </p>
-        <div className="flex gap-1">
-          {ENDPOINTS.map(({ key, label }) => (
-            <Button
-              key={key}
-              type="button"
-              size="sm"
-              variant={placement === key ? "secondary" : "ghost"}
-              aria-pressed={placement === key}
-              aria-describedby={hintId}
-              aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight"
-              onClick={() => setPlacement(placement === key ? undefined : key)}
-              onKeyDown={(event) => nudge(event, key)}
-              className="min-h-9"
-            >
-              Set {label.toLowerCase()}
-            </Button>
-          ))}
-        </div>
-      </div>
+      <p className="mb-2 text-xs text-muted-foreground sm:text-sm" aria-live="polite">
+        {tapStart
+          ? "Tap the target to finish the pass."
+          : "Draw a pass on the pitch, or tap two spots. Drag either end to adjust."}
+      </p>
+      <p id={keyboardHintId} className="sr-only">Use the arrow keys to move this point. Hold Shift for larger steps.</p>
       <div className="overflow-hidden rounded-lg bg-[#eef5f2]">
-        <SoccerPitch className="block w-full lg:max-h-[min(55dvh,37rem)]">
+        <SoccerPitch interactive className="block w-full lg:max-h-[min(55dvh,37rem)]">
           <defs>
             <marker id={markerId} markerWidth="4" markerHeight="4" refX="3.7" refY="2" orient="auto">
               <path d="M0 0 L4 2 L0 4 Z" fill={PITCH_INK} />
             </marker>
           </defs>
-          {distance >= 4 && (
-            <line
-              x1={pass.start_x}
-              y1={pass.start_y}
-              x2={pass.end_x - dx * trim}
-              y2={pass.end_y - dy * trim}
-              stroke={PITCH_INK}
-              strokeWidth={0.95}
-              strokeLinecap="round"
-              markerEnd={"url(#" + markerId + ")"}
-            />
-          )}
-          {ENDPOINTS.map(({ key, label }) => {
-            const start = key === "start";
-            const x = start ? pass.start_x : pass.end_x;
-            const y = start ? pass.start_y : pass.end_y;
-            const labelY = y + (start ? (y < 8 ? 6.5 : -4.5) : (y > 72 ? -4.5 : 6.5));
-            return (
-              <g
-                key={key}
-                className="touch-none cursor-grab active:cursor-grabbing"
-                onPointerDown={(event) => grab(event, { x, y })}
-                onPointerMove={(event) => move(event, key)}
-                onLostPointerCapture={() => { drag.current = null; }}
-              >
-                <circle cx={x} cy={y} r={6.5} fill="transparent" />
-                {placement === key && (
-                  <circle cx={x} cy={y} r={3.35} fill="none" stroke={PITCH_INK} strokeWidth={0.35} />
-                )}
-                <circle cx={x} cy={y} r={2} fill={start ? PITCH_INK : "white"} stroke={start ? "white" : PITCH_INK} strokeWidth={0.65} />
-                <text
-                  x={Math.max(7, Math.min(113, x))}
-                  y={labelY}
-                  textAnchor="middle"
-                  className="text-[3.8px] sm:text-[2.9px]"
-                  fontWeight={650}
-                  fill={PITCH_INK}
-                  stroke="#eef5f2"
-                  strokeWidth={1.2}
-                  strokeLinejoin="round"
-                  paintOrder="stroke"
-                >
-                  {label}
-                </text>
+          <g
+            tabIndex={-1}
+            className="touch-none outline-none"
+            onPointerDown={begin}
+            onPointerMove={move}
+            onPointerUp={finish}
+            onLostPointerCapture={clearGesture}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                clearGesture();
+                setTapStart(undefined);
+              }
+            }}
+          >
+            <rect width={120} height={80} fill="transparent" className="cursor-crosshair" />
+            <g opacity={tapStart && !preview ? 0.3 : 1}>
+              <g pointerEvents="none" aria-hidden="true">
+                <PassArrow path={shown} markerId={markerId} />
               </g>
-            );
-          })}
-          {placement && (
-            <rect
-              width={120}
-              height={80}
-              fill="transparent"
-              className="cursor-crosshair"
-              onClick={(event) => {
-                const point = pitchPoint(event);
-                if (point) onMove(placement, point.x, point.y);
-                setPlacement(undefined);
-              }}
-            />
-          )}
+              {ENDPOINTS.map((endpoint) => {
+                const start = endpoint === "start";
+                const { x, y } = shown[endpoint];
+                const label = start ? "Start" : "Target";
+                const labelY = y + (start ? (y < 8 ? 6.5 : -4.5) : (y > 72 ? -4.5 : 6.5));
+                return (
+                  <g
+                    key={endpoint}
+                    data-endpoint={endpoint}
+                    role="group"
+                    tabIndex={0}
+                    aria-label={label + " point"}
+                    aria-describedby={keyboardHintId}
+                    onKeyDown={(event) => nudge(event, endpoint)}
+                    className="group/handle cursor-grab outline-none active:cursor-grabbing"
+                  >
+                    <circle cx={x} cy={y} r={5} fill="transparent" />
+                    <circle cx={x} cy={y} r={3.5} fill="none" stroke={PITCH_INK} strokeWidth={0.55} className="opacity-0 group-focus-visible/handle:opacity-100" />
+                    <circle cx={x} cy={y} r={2} fill={start ? PITCH_INK : "white"} stroke={start ? "white" : PITCH_INK} strokeWidth={0.65} />
+                    <text
+                      x={Math.max(7, Math.min(113, x))}
+                      y={labelY}
+                      textAnchor="middle"
+                      className="text-[3.8px] sm:text-[2.9px]"
+                      fontWeight={650}
+                      fill={PITCH_INK}
+                      stroke="#eef5f2"
+                      strokeWidth={1.2}
+                      strokeLinejoin="round"
+                      paintOrder="stroke"
+                      aria-hidden="true"
+                    >
+                      {label}
+                    </text>
+                  </g>
+                );
+              })}
+            </g>
+            {tapStart && !preview && (
+              <circle cx={tapStart.x} cy={tapStart.y} r={2.4} fill={PITCH_INK} stroke="white" strokeWidth={0.7} pointerEvents="none" />
+            )}
+          </g>
         </SoccerPitch>
       </div>
     </>

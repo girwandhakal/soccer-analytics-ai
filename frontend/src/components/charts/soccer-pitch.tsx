@@ -15,6 +15,7 @@ const PITCH_WIDTH = 80;
 export function SoccerPitch({
   mode = "full",
   focusHalf = false,
+  interactive = false,
   children,
   className = "",
   x,
@@ -24,6 +25,7 @@ export function SoccerPitch({
 }: {
   mode?: PitchMode;
   focusHalf?: boolean;
+  interactive?: boolean;
   children?: ReactNode;
   className?: string;
   x?: number;
@@ -45,7 +47,7 @@ export function SoccerPitch({
       x={x} y={y} width={width} height={height}
       viewBox={viewBox}
       className={cn("select-none overflow-hidden rounded-lg", className || "h-auto w-full")}
-      role="img"
+      role={interactive ? "group" : "img"}
       aria-label={isHalf ? "Attacking half soccer pitch" : "Full soccer pitch"}
     >
       <g transform={isHalf ? "translate(0, 120) rotate(-90)" : undefined}>
