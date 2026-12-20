@@ -147,10 +147,8 @@ export function PassPitch({
   const shown = preview ?? path;
   return (
     <>
-      <p className="mb-2 text-xs text-muted-foreground sm:text-sm" aria-live="polite">
-        {tapStart
-          ? "Tap the target to finish the pass."
-          : "Draw a pass on the pitch, or tap two spots. Drag either end to adjust."}
+      <p className="mb-2 text-xs text-muted-foreground empty:sr-only sm:text-sm" aria-live="polite">
+        {tapStart && "Tap the target to finish the pass."}
       </p>
       <p id={keyboardHintId} className="sr-only">Use the arrow keys to move this point. Hold Shift for larger steps.</p>
       <div className="overflow-hidden rounded-lg bg-[#eef5f2]">
