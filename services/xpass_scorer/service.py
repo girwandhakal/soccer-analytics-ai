@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from time import perf_counter
 from typing import Literal
 
 import bentoml
 from bentoml import metrics
+from bentoml.exceptions import NotFound
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -29,14 +31,19 @@ from ml.xpass_features import (
 DEFAULT_MODEL_DIR = Path(__file__).resolve().parent / "artifacts"
 ONNX_FILENAME = "model.onnx"
 MANIFEST_FILENAME = "manifest.json"
+DEFAULT_ALIAS = "champion"
+ALIAS_PATTERN = r"^[a-z0-9_-]{1,32}$"
 
-REQUESTS = metrics.Counter("xpass_requests_total", "xPass prediction HTTP requests")
+REQUESTS = metrics.Counter(
+    "xpass_requests_total", "xPass prediction HTTP requests", labelnames=["model_alias"]
+)
 INFERENCE_TIME = metrics.Histogram(
-    "xpass_inference_seconds", "ONNX Runtime xPass inference time"
+    "xpass_inference_seconds", "ONNX Runtime xPass inference time", labelnames=["model_alias"]
 )
 PREDICTED_PROB = metrics.Histogram(
     "xpass_predicted_prob",
     "Distribution of served xPass completion probabilities",
+    labelnames=["model_alias"],
     buckets=(0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0),
 )
 
@@ -44,12 +51,12 @@ PREDICTED_PROB = metrics.Histogram(
 def load_verified_manifest(directory: Path) -> dict:
     manifest_path = directory / MANIFEST_FILENAME
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-    if manifest.get("feature_schema_version") != FEATURE_SCHEMA_VERSION:
+    if not isinstance(manifest, dict) or manifest.get("feature_schema_version") != FEATURE_SCHEMA_VERSION:
         raise ValueError("Unexpected xPass feature_schema_version in manifest.")
-    if tuple(manifest.get("feature_names", ())) != FEATURE_NAMES:
+    if manifest.get("feature_names") != list(FEATURE_NAMES):
         raise ValueError("Unexpected xPass feature_names order in manifest.")
-    checksums = manifest.get("sha256") or {}
-    if ONNX_FILENAME not in checksums:
+    checksums = manifest.get("sha256")
+    if not isinstance(checksums, dict) or ONNX_FILENAME not in checksums:
         raise ValueError(f"Manifest missing checksum for {ONNX_FILENAME}.")
     for filename, expected_digest in checksums.items():
         if file_sha256(directory / filename) != expected_digest:
@@ -57,16 +64,40 @@ def load_verified_manifest(directory: Path) -> dict:
     return manifest
 
 
+def load_alias_manifests(directory: Path) -> dict[str, dict]:
+    manifests = {}
+    for path in sorted(directory.iterdir()):
+        if not re.fullmatch(ALIAS_PATTERN, path.name) or not (path / MANIFEST_FILENAME).is_file():
+            continue
+        manifest = load_verified_manifest(path)
+        if manifest.get("model_alias") != path.name:
+            raise ValueError(f"xPass manifest alias does not match its directory: {path.name}")
+        manifests[path.name] = manifest
+
+    if DEFAULT_ALIAS not in manifests:
+        raise ValueError(f"xPass model directory lacks a manifest for {DEFAULT_ALIAS}: {directory}")
+    return manifests
+
+
+class ModelInfo(BaseModel):
+    model_name: str
+    model_version: str
+    model_alias: str
+    mlflow_run_id: str
+    feature_schema_version: str = FEATURE_SCHEMA_VERSION
+    dataset_revision: str = "unknown"
+    dataset_key: str | None = None
+    display_label: str | None = None
+    train_match_count: int | None = None
+    train_pass_count: int | None = None
+
+
 class OnnxXPassModel:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, manifest: dict):
         import onnxruntime as ort
 
-        self.manifest = load_verified_manifest(directory)
-        self.model_name = str(self.manifest["model_name"])
-        self.model_version = str(self.manifest["model_version"])
-        self.model_alias = str(self.manifest.get("model_alias", "champion"))
-        self.mlflow_run_id = str(self.manifest["mlflow_run_id"])
-        self.neutral_length = float(self.manifest.get("neutral_length", 15.0))
+        self.info = ModelInfo.model_validate(manifest)
+        self.neutral_length = float(manifest.get("neutral_length", 15.0))
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
@@ -108,6 +139,7 @@ class PredictRequest(BaseModel):
     under_pressure: bool = Field(default=False, strict=True)
     height_name: Literal["Ground Pass", "Low Pass", "High Pass"] = "Ground Pass"
     is_cross: bool = Field(default=False, strict=True)
+    model_alias: str = Field(default=DEFAULT_ALIAS, pattern=ALIAS_PATTERN)
 
     @model_validator(mode="after")
     def check_geometry(self) -> PredictRequest:
@@ -128,30 +160,28 @@ class Contribution(BaseModel):
     delta: float
 
 
-class PredictResponse(BaseModel):
+class PredictResponse(ModelInfo):
     probability: float
     difficulty_band: str
     derived_features: dict[str, float]
     contributions: list[Contribution]
-    model_name: str
-    model_version: str
-    model_alias: str
-    mlflow_run_id: str
-    feature_schema_version: str = FEATURE_SCHEMA_VERSION
-    dataset_revision: str
     elapsed_ms: float
 
 
-def _ready_payload() -> dict[str, str]:
+def _ready_payload() -> dict:
+    # BentoML probes run in the HTTP process, which cannot access worker sessions.
     directory = Path(os.environ.get("XPASS_MODEL_DIR", DEFAULT_MODEL_DIR))
-    manifest = load_verified_manifest(directory)
+    models = {
+        alias: {
+            **ModelInfo.model_validate(manifest).model_dump(),
+            "refit_all_matches": manifest.get("refit_all_matches", False),
+        }
+        for alias, manifest in load_alias_manifests(directory).items()
+    }
     return {
-        "model_name": str(manifest["model_name"]),
-        "model_version": str(manifest["model_version"]),
-        "model_alias": str(manifest.get("model_alias", "champion")),
-        "mlflow_run_id": str(manifest["mlflow_run_id"]),
-        "feature_schema_version": FEATURE_SCHEMA_VERSION,
-        "dataset_revision": str(manifest.get("dataset_revision", "unknown")),
+        "default_alias": DEFAULT_ALIAS,
+        "models": list(models.values()),
+        **models[DEFAULT_ALIAS],
     }
 
 
@@ -174,7 +204,10 @@ class JsonProbes(BaseHTTPMiddleware):
 class XPassScorer:
     def __init__(self):
         directory = Path(os.environ.get("XPASS_MODEL_DIR", DEFAULT_MODEL_DIR))
-        self.model = OnnxXPassModel(directory)
+        self.models = {
+            alias: OnnxXPassModel(directory / alias, manifest)
+            for alias, manifest in load_alias_manifests(directory).items()
+        }
 
     @bentoml.api(route="/v1/predict", input_spec=PredictRequest)
     async def predict(
@@ -186,8 +219,13 @@ class XPassScorer:
         under_pressure: bool = False,
         height_name: str = "Ground Pass",
         is_cross: bool = False,
+        model_alias: str = DEFAULT_ALIAS,
     ) -> PredictResponse:
-        REQUESTS.inc()
+        model = self.models.get(model_alias)
+        if model is None:
+            raise NotFound(f"Unknown xPass model alias: {model_alias}")
+
+        REQUESTS.labels(model_alias=model_alias).inc()
         started = perf_counter()
 
         batch, meta = build_counterfactual_batch(
@@ -198,13 +236,13 @@ class XPassScorer:
             under_pressure=under_pressure,
             height_name=height_name,
             is_cross=is_cross,
-            neutral_length=self.model.neutral_length,
+            neutral_length=model.neutral_length,
         )
-        with INFERENCE_TIME.time():
-            probs = self.model.predict_batch(batch)
+        with INFERENCE_TIME.labels(model_alias=model_alias).time():
+            probs = model.predict_batch(batch)
 
         primary = float(probs[0])
-        PREDICTED_PROB.observe(primary)
+        PREDICTED_PROB.labels(model_alias=model_alias).observe(primary)
         contributions = [
             Contribution(
                 feature=item["feature"],
@@ -229,12 +267,8 @@ class XPassScorer:
                 is_cross=is_cross,
             ),
             contributions=contributions,
-            model_name=self.model.model_name,
-            model_version=self.model.model_version,
-            model_alias=self.model.model_alias,
-            mlflow_run_id=self.model.mlflow_run_id,
-            dataset_revision=str(self.model.manifest.get("dataset_revision", "unknown")),
             elapsed_ms=round((perf_counter() - started) * 1000.0, 2),
+            **model.info.model_dump(),
         )
 
 

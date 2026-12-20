@@ -145,6 +145,7 @@ class XPassScorerStatus(BaseModel):
     model_version: str | None = None
     model_alias: str | None = None
     mlflow_run_id: str | None = None
+    available_aliases: list[str] = Field(default_factory=list)
 
 
 class XPassPredictRequest(BaseModel):
@@ -155,6 +156,7 @@ class XPassPredictRequest(BaseModel):
     under_pressure: bool = False
     height_name: Literal["Ground Pass", "Low Pass", "High Pass"] = "Ground Pass"
     is_cross: bool = False
+    model_alias: str = Field(default="champion", pattern=r"^[a-z0-9_-]{1,32}$")
 
     @model_validator(mode="after")
     def _non_zero_length(self) -> "XPassPredictRequest":
@@ -182,6 +184,29 @@ class XPassPredictResponse(BaseModel):
     feature_schema_version: str
     dataset_revision: str
     elapsed_ms: float
+    dataset_key: str | None = None
+    display_label: str | None = None
+    train_match_count: int | None = None
+    train_pass_count: int | None = None
+
+
+class XPassModelInfo(BaseModel):
+    model_alias: str
+    model_name: str
+    model_version: str
+    mlflow_run_id: str
+    feature_schema_version: str
+    dataset_revision: str
+    dataset_key: str
+    display_label: str
+    train_match_count: int
+    train_pass_count: int
+    refit_all_matches: bool
+
+
+class XPassModelsResponse(BaseModel):
+    default_alias: str
+    models: list[XPassModelInfo]
 
 
 class SystemStatus(BaseModel):

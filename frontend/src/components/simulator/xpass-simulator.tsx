@@ -5,9 +5,11 @@ import { RotateCcw } from "lucide-react";
 import { SoccerPitch } from "@/components/charts/soccer-pitch";
 import { SquashPillToggle } from "@/components/site-nav";
 import {
+  fetchXPassModels,
   predictXPass,
   type XPassDifficultyBand,
   type XPassHeight,
+  type XPassModelInfo,
   type XPassPredictRequest,
   type XPassPredictResponse,
 } from "@/lib/api";
@@ -18,6 +20,23 @@ const HEIGHT_TOGGLE_ITEMS = [
   { value: "Low Pass" as const, label: "Low" },
   { value: "High Pass" as const, label: "High" },
 ] as const;
+
+const MODEL_TOGGLE_ITEMS = [
+  { value: "champion", label: "WC 2022" },
+  { value: "challenger", label: "External" },
+  { value: "compare", label: "Compare both" },
+] as const;
+
+type ModelMode = (typeof MODEL_TOGGLE_ITEMS)[number]["value"];
+type ScoreResult = {
+  mode: ModelMode;
+  params: XPassPredictRequest;
+} & ({ predictions: XPassPredictResponse[]; error?: never } | { error: string; predictions?: never });
+const SIGNED_POINTS = new Intl.NumberFormat("en", {
+  signDisplay: "exceptZero",
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 
 const PRESETS: readonly { label: string; request: XPassPredictRequest }[] = [
   {
@@ -103,37 +122,95 @@ function bandTone(band: XPassDifficultyBand | undefined): {
   }
 }
 
+function ProbabilityReadout({ score, label }: { score: XPassPredictResponse; label?: string }) {
+  const percent = (score.probability * 100).toFixed(1);
+  const tone = bandTone(score.difficulty_band);
+  return (
+    <div className="min-w-0 space-y-2">
+      {label && <p className="text-xs font-medium text-muted-foreground">{label}</p>}
+      <div className={cn("flex flex-wrap items-baseline gap-2", label && "flex-col")}>
+        <span className={cn(
+          "font-semibold tracking-tight text-foreground tabular-nums",
+          label ? "text-2xl sm:text-3xl" : "text-4xl sm:text-5xl",
+        )}>
+          {percent}%
+        </span>
+        <span className={cn("rounded-full border px-2.5 py-0.5 text-xs font-medium", tone.badge)}>
+          {score.difficulty_band}
+        </span>
+      </div>
+      <div
+        role="meter"
+        aria-label={label ? `${label} expected completion` : "Expected pass completion probability"}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Number(percent)}
+        className="relative h-2 w-full overflow-hidden rounded-full bg-secondary"
+      >
+        <div className={cn("h-full rounded-full", tone.bar)} style={{ width: `${percent}%` }} />
+        {[40, 60, 85].map((threshold) => (
+          <span key={threshold} aria-hidden="true" className="absolute inset-y-0 w-px bg-card/80" style={{ left: `${threshold}%` }} />
+        ))}
+      </div>
+      {!label && (
+        <div className="relative h-4 text-[10px] text-muted-foreground tabular-nums">
+          {[40, 60, 85].map((threshold) => (
+            <span key={threshold} className="absolute -translate-x-1/2" style={{ left: `${threshold}%` }}>
+              {threshold}%
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function XPassSimulator() {
   const markerId = useId();
   const [params, setParams] = useState<XPassPredictRequest>(PRESETS[0].request);
   const [clickStage, setClickStage] = useState<"start" | "end">("start");
-  const [prediction, setPrediction] = useState<XPassPredictResponse | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [mode, setMode] = useState<ModelMode>("champion");
+  const [models, setModels] = useState<XPassModelInfo[]>([]);
+  const [result, setResult] = useState<ScoreResult>();
   const hitAreaRef = useRef<SVGRectElement | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    fetchXPassModels(controller.signal)
+      .then(({ models }) => {
+        if (!controller.signal.aborted) setModels(models);
+      })
+      .catch(() => {
+        // Scoring reports outages directly and supplies provenance on success.
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
     const timer = window.setTimeout(async () => {
-      setLoading(true);
       try {
-        const result = await predictXPass(params, controller.signal);
+        const aliases = mode === "compare" ? ["champion", "challenger"] : [mode];
+        const predictions = await Promise.all(
+          aliases.map((model_alias) => predictXPass({ ...params, model_alias }, controller.signal)),
+        );
         if (controller.signal.aborted) return;
-        setPrediction(result);
-        setError(null);
+        setResult({ mode, params, predictions });
       } catch (err) {
         if (controller.signal.aborted) return;
-        setPrediction(null);
-        setError(err instanceof Error ? err.message : "Could not score this pass.");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        setResult({
+          mode,
+          params,
+          error: err instanceof Error ? err.message : "Could not score this pass.",
+        });
+        controller.abort();
       }
     }, 80);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [params]);
+  }, [mode, params]);
 
   const handlePitchClick = useCallback(
     (event: MouseEvent<SVGRectElement>) => {
@@ -187,8 +264,12 @@ export function XPassSimulator() {
   const lineEndX = params.end_x - dx * arrowTrim;
   const lineEndY = params.end_y - dy * arrowTrim;
 
+  const currentResult = result?.mode === mode && result.params === params ? result : undefined;
+  const loading = !currentResult;
+  const error = currentResult?.error;
+  const [prediction, comparison] = currentResult?.predictions ?? [];
+  const delta = prediction && comparison ? (prediction.probability - comparison.probability) * 100 : 0;
   const tone = bandTone(prediction?.difficulty_band);
-  const pct = prediction ? prediction.probability * 100 : null;
   const maxAbsDelta = Math.max(
     0.05,
     ...(prediction?.contributions.map((c) => Math.abs(c.delta)) ?? [0.05]),
@@ -438,6 +519,15 @@ export function XPassSimulator() {
             className="flex flex-col justify-between gap-5 rounded-xl border border-border bg-card p-5"
           >
             <div className="flex flex-col gap-5">
+              <div className="self-start">
+                <SquashPillToggle
+                  items={MODEL_TOGGLE_ITEMS}
+                  value={mode}
+                  onChange={setMode}
+                  ariaLabel="xPass models"
+                  size="sm"
+                />
+              </div>
               <div aria-live="polite">
                 <p className="text-xs font-medium text-muted-foreground">
                   Expected completion (average player)
@@ -465,66 +555,43 @@ export function XPassSimulator() {
                       )}
                     </p>
                   </div>
-                ) : (
-                  <div className={cn("motion-safe:transition-opacity", loading && prediction && "opacity-70")}>
-                    <div className="mt-2 flex items-baseline gap-3">
-                      <span className="text-4xl font-semibold tracking-tight text-foreground tabular-nums sm:text-5xl">
-                        {pct !== null ? `${pct.toFixed(1)}%` : "—"}
+                ) : prediction && comparison ? (
+                  <div className="mt-3 space-y-3">
+                    <div className="grid grid-cols-2 gap-4">
+                      <ProbabilityReadout score={prediction} label="WC 2022" />
+                      <ProbabilityReadout score={comparison} label="External" />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-muted-foreground">WC 2022 − External</span>
+                      <span className={cn(
+                        "rounded-full px-2.5 py-0.5 font-semibold tabular-nums",
+                        Math.abs(delta) < 0.05 ? "bg-secondary text-muted-foreground"
+                          : delta > 0 ? "bg-teal-50 text-teal-800" : "bg-amber-50 text-amber-800",
+                      )}>
+                        {SIGNED_POINTS.format(delta).replace("-", "−")} pp
                       </span>
-                      {prediction && (
-                        <span
-                          className={cn(
-                            "rounded-full border px-2.5 py-0.5 text-xs font-medium",
-                            tone.badge,
-                          )}
-                        >
-                          {prediction.difficulty_band} pass
-                        </span>
-                      )}
                     </div>
-
-                    <div className="mt-4">
-                      <div
-                        role="meter"
-                        aria-label="Expected pass completion probability"
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                        aria-valuenow={pct !== null ? Math.round(pct * 10) / 10 : undefined}
-                        className="relative h-2.5 w-full overflow-hidden rounded-full bg-secondary"
-                      >
-                        <div
-                          className={cn(
-                            "h-full rounded-full motion-safe:transition-[width,background-color] motion-safe:duration-200",
-                            prediction ? tone.bar : "bg-muted-foreground/30",
-                          )}
-                          style={{ width: `${pct ?? 0}%` }}
-                        />
-                        <span aria-hidden="true" className="absolute inset-y-0 left-[40%] w-px bg-card/80" />
-                        <span aria-hidden="true" className="absolute inset-y-0 left-[60%] w-px bg-card/80" />
-                        <span aria-hidden="true" className="absolute inset-y-0 left-[85%] w-px bg-card/80" />
-                      </div>
-                      <div className="relative mt-1.5 h-4 text-[10px] text-muted-foreground tabular-nums">
-                        <span className="absolute left-[40%] -translate-x-1/2">40%</span>
-                        <span className="absolute left-[60%] -translate-x-1/2">60%</span>
-                        <span className="absolute left-[85%] -translate-x-1/2">85%</span>
-                      </div>
-                    </div>
+                    <p className="text-[11px] text-muted-foreground">Pitch arrow shows WC 2022 difficulty.</p>
                   </div>
+                ) : prediction ? (
+                  <div className="mt-2"><ProbabilityReadout score={prediction} /></div>
+                ) : (
+                  <p className="mt-3 text-sm text-muted-foreground">Scoring pass…</p>
                 )}
               </div>
 
-              <div className="border-t border-border/70 pt-4">
+              {prediction && <div className="border-t border-border/70 pt-4">
                 <div className="mb-3 flex items-center justify-between">
                   <h2 className="text-xs font-semibold text-foreground">
-                    Factor contributions
+                    {mode === "compare" ? "Factor contributions (WC 2022 model)" : "Factor contributions"}
                   </h2>
                   <span className="text-[11px] text-muted-foreground">
                     vs. neutral baseline
                   </span>
                 </div>
 
-                {prediction && prediction.contributions.length > 0 ? (
-                  <div className={cn("flex flex-col gap-2.5 motion-safe:transition-opacity", loading && "opacity-70")}>
+                {prediction.contributions.length > 0 ? (
+                  <div className="flex flex-col gap-2.5">
                     {prediction.contributions.slice(0, 6).map((item) => {
                       const pctDelta = item.delta * 100;
                       const widthPct = Math.min(100, (Math.abs(item.delta) / maxAbsDelta) * 100);
@@ -571,23 +638,32 @@ export function XPassSimulator() {
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
-                    {loading ? "Scoring pass..." : "No active factor adjustments."}
+                    No active factor adjustments.
                   </p>
                 )}
-              </div>
+              </div>}
             </div>
 
-            <footer className="flex flex-col gap-1 border-t border-border/70 pt-3 text-[11px] text-muted-foreground tabular-nums">
-              <div className="flex items-center justify-between gap-2">
-                <span>{prediction ? `Model alias: ${prediction.model_alias}` : "No active model"}</span>
-                <span>
-                  {prediction ? `Run ${prediction.mlflow_run_id.slice(0, 8)}` : ""}
-                </span>
-              </div>
-              <p>
-                Open-play model trained on Hudl StatsBomb Open Data (excluding World Cup 2022).
-              </p>
-            </footer>
+            {currentResult?.predictions && (
+              <footer className="space-y-2 border-t border-border/70 pt-3 text-[11px] text-muted-foreground tabular-nums">
+                {currentResult.predictions.map((score) => {
+                  const model = models.find((item) => item.model_alias === score.model_alias
+                    && item.mlflow_run_id === score.mlflow_run_id);
+                  const passCount = score.train_pass_count ?? model?.train_pass_count;
+                  return (
+                    <div key={score.model_alias}>
+                      <p className="font-medium text-foreground">
+                        {score.display_label ?? model?.display_label ?? score.model_alias}
+                        {passCount != null && ` · ${passCount.toLocaleString("en-US")} open-play passes`}
+                      </p>
+                      <p title={score.mlflow_run_id}>
+                        {score.model_version} · Run {score.mlflow_run_id.slice(0, 8)}
+                      </p>
+                    </div>
+                  );
+                })}
+              </footer>
+            )}
           </aside>
         </div>
       </div>

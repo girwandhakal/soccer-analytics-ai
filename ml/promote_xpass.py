@@ -1,4 +1,4 @@
-"""Verify ONNX export and atomically promote a registered soccer-xpass version."""
+"""Verify ONNX export before promoting a registered soccer-xpass version."""
 
 from __future__ import annotations
 
@@ -19,21 +19,17 @@ def promote(
     version: str,
     alias: str = "champion",
     output_dir: Path = DEFAULT_MODEL_DIR,
-    skip_export: bool = False,
 ) -> None:
     client = MlflowClient(tracking_uri=tracking_uri)
-    # Validate the target version exists before touching any aliases or files.
-    client.get_model_version(MODEL_NAME, str(version))
 
-    # Export and verify ONNX parity BEFORE flipping @champion so broken exports never promote.
-    if not skip_export:
-        export_from_registry(
-            tracking_uri=tracking_uri,
-            model_name=MODEL_NAME,
-            model_version=str(version),
-            alias=alias,
-            output_dir=output_dir,
-        )
+    # Verify parity before changing any registry alias.
+    export_from_registry(
+        tracking_uri=tracking_uri,
+        model_name=MODEL_NAME,
+        model_version=str(version),
+        alias=alias,
+        output_dir=output_dir / alias,
+    )
 
     if alias == "champion":
         try:
@@ -57,12 +53,10 @@ if __name__ == "__main__":
     parser.add_argument("--alias", default="champion")
     parser.add_argument("--tracking-uri", default=resolve_env("MLFLOW_TRACKING_URI", "http://127.0.0.1:5000"))
     parser.add_argument("--output", type=Path, default=DEFAULT_MODEL_DIR)
-    parser.add_argument("--skip-export", action="store_true")
     args = parser.parse_args()
     promote(
         tracking_uri=args.tracking_uri,
         version=args.version,
         alias=args.alias,
         output_dir=args.output,
-        skip_export=args.skip_export,
     )

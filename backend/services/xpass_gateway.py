@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 import json
 import math
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from prometheus_client import Counter, Histogram
@@ -18,6 +19,10 @@ XPASS_DURATION = Histogram("xpass_gateway_duration_seconds", "xPass gateway late
 
 class XPassUnavailable(RuntimeError):
     """Raised when the xPass BentoML scorer is unavailable or circuit is open."""
+
+
+class XPassAliasNotFound(RuntimeError):
+    """Raised when the scorer does not serve the requested alias."""
 
 
 class XPassGateway:
@@ -44,14 +49,8 @@ class XPassGateway:
             raise ValueError("Unexpected xPass scorer response payload.")
         return payload
 
-    def _validate_alias(self, payload: dict) -> None:
-        alias = payload.get("model_alias")
-        if self.expected_alias and alias != self.expected_alias:
-            raise ValueError(
-                f"xPass scorer model alias mismatch: expected {self.expected_alias!r}, got {alias!r}."
-            )
-
     def predict(self, body: dict) -> dict:
+        requested_alias = body.get("model_alias", "champion")
         permit = self.breaker.acquire()
         if permit is None:
             XPASS_REQUESTS.labels("circuit_open").inc()
@@ -60,7 +59,11 @@ class XPassGateway:
             success = False
             try:
                 payload = self._request("/v1/predict", body)
-                self._validate_alias(payload)
+                returned_alias = payload.get("model_alias")
+                if returned_alias != requested_alias:
+                    raise ValueError(
+                        f"xPass scorer model alias mismatch: expected {requested_alias!r}, got {returned_alias!r}."
+                    )
                 prob = payload.get("probability")
                 if type(prob) not in (int, float) or not math.isfinite(prob) or not (0.0 <= float(prob) <= 1.0):
                     raise ValueError("Invalid xPass probability returned by scorer.")
@@ -68,28 +71,56 @@ class XPassGateway:
                 XPASS_REQUESTS.labels("ok").inc()
                 return payload
             except (OSError, ValueError) as exc:
+                if isinstance(exc, HTTPError) and exc.code == 404:
+                    # The scorer responded normally, including when this call is a half-open probe.
+                    success = True
+                    XPASS_REQUESTS.labels("alias_not_found").inc()
+                    raise XPassAliasNotFound(f"Unknown xPass model alias {requested_alias!r}.") from exc
                 XPASS_REQUESTS.labels("error").inc()
                 raise XPassUnavailable("xPass scorer unavailable.") from exc
             finally:
                 self.breaker.finish(permit, success=success)
 
+    def _ready_payload(self) -> dict:
+        payload = self._request("/readyz")
+        if payload.get("status") != "ready":
+            raise ValueError("xPass scorer is not ready.")
+        models = payload.get("models", [])
+        if not isinstance(models, list) or any(
+            not isinstance(model, dict) or not isinstance(model.get("model_alias"), str)
+            for model in models
+        ):
+            raise ValueError("Invalid xPass model catalog.")
+        return payload
+
+    def list_models(self) -> dict:
+        try:
+            payload = self._ready_payload()
+            default_alias = payload.get("default_alias")
+            models = payload.get("models", [])
+            if not any(model["model_alias"] == default_alias for model in models):
+                raise ValueError("Default xPass alias is missing from the model catalog.")
+            return {"default_alias": default_alias, "models": models}
+        except (OSError, ValueError) as exc:
+            raise XPassUnavailable("xPass scorer unavailable.") from exc
+
     def readiness(self) -> dict:
         state = self.breaker.state
-        ready = False
         meta: dict = {}
         try:
-            payload = self._request("/readyz")
-            self._validate_alias(payload)
-            ready = state == "closed" and payload.get("status") == "ready"
+            payload = self._ready_payload()
+            if self.expected_alias and payload.get("model_alias") != self.expected_alias:
+                raise ValueError("xPass scorer default alias mismatch.")
             meta = payload
         except (OSError, ValueError):
             pass
         return {
-            "ready": ready,
+            "ready": state == "closed" and bool(meta),
             "circuit_breaker": state,
             "model_version": meta.get("model_version"),
             "model_alias": meta.get("model_alias"),
             "mlflow_run_id": meta.get("mlflow_run_id"),
+            "available_aliases": [model["model_alias"] for model in meta.get("models", [])],
         }
 
 

@@ -828,6 +828,7 @@ export type XPassPredictRequest = {
   under_pressure: boolean;
   height_name: XPassHeight;
   is_cross: boolean;
+  model_alias?: string;
 };
 
 export type XPassContribution = {
@@ -837,19 +838,44 @@ export type XPassContribution = {
   delta: number;
 };
 
-export type XPassPredictResponse = {
-  probability: number;
-  difficulty_band: XPassDifficultyBand;
-  derived_features: Record<string, number>;
-  contributions: XPassContribution[];
+type XPassModelIdentity = {
   model_name: string;
   model_version: string;
   model_alias: string;
   mlflow_run_id: string;
   feature_schema_version: string;
   dataset_revision: string;
+};
+
+type XPassCorpus = {
+  dataset_key: string;
+  display_label: string;
+  train_match_count: number;
+  train_pass_count: number;
+};
+
+export type XPassModelInfo = XPassModelIdentity & XPassCorpus & {
+  refit_all_matches: boolean;
+};
+
+export type XPassModelsResponse = {
+  default_alias: string;
+  models: XPassModelInfo[];
+};
+
+export type XPassPredictResponse = XPassModelIdentity & Partial<{
+  [Key in keyof XPassCorpus]: XPassCorpus[Key] | null;
+}> & {
+  probability: number;
+  difficulty_band: XPassDifficultyBand;
+  derived_features: Record<string, number>;
+  contributions: XPassContribution[];
   elapsed_ms: number;
 };
+
+export function fetchXPassModels(signal?: AbortSignal): Promise<XPassModelsResponse> {
+  return apiFetch<XPassModelsResponse>("/api/v1/xpass/models", { signal, cache: "no-store" });
+}
 
 export function predictXPass(
   payload: XPassPredictRequest,

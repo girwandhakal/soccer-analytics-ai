@@ -7,10 +7,12 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from ml.xpass_features import (
     DIFFICULTY_BANDS,
@@ -87,7 +89,9 @@ def _convert_estimator_to_onnx(estimator: Any, feature_count: int) -> bytes:
 def verify_onnx_parity(estimator: Any, onnx_path: Path, probe: np.ndarray, *, atol: float = PARITY_ATOL) -> float:
     import onnxruntime as ort
 
-    expected = np.asarray(estimator.predict_proba(probe)[:, 1], dtype=np.float32)
+    feature_names = getattr(estimator, "feature_names_in_", None)
+    estimator_input = probe if feature_names is None else pd.DataFrame(probe, columns=feature_names)
+    expected = np.asarray(estimator.predict_proba(estimator_input)[:, 1], dtype=np.float32)
     session = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     input_name = session.get_inputs()[0].name
     outputs = session.run(None, {input_name: probe})
@@ -108,11 +112,15 @@ def export_from_registry(
     model_name: str = MODEL_NAME,
     alias: str = "champion",
     model_version: str | None = None,
-    output_dir: Path = DEFAULT_MODEL_DIR,
+    output_dir: Path | None = None,
 ) -> dict[str, Any]:
     import mlflow
     from mlflow import MlflowClient
 
+    if not re.fullmatch(r"[a-z0-9_-]{1,32}", alias):
+        raise ValueError(f"Invalid xPass alias: {alias!r}")
+    if output_dir is None:
+        output_dir = DEFAULT_MODEL_DIR / alias
     mlflow.set_tracking_uri(tracking_uri)
     client = MlflowClient(tracking_uri=tracking_uri)
     if model_version is not None:
@@ -133,7 +141,13 @@ def export_from_registry(
     except Exception as exc:
         logger.warning("Could not load feature_schema.json from run %s (%s); defaulting neutral_length=15.0", mv.run_id, exc)
 
-    metrics = {k: round(float(v), 6) for k, v in run.data.metrics.items() if k.startswith("holdout_wc2022_")}
+    params = run.data.params
+    source_commit = params.get("source_commit_sha", "unknown")
+    wc_revision = params.get("wc2022_source_revision", "unknown")
+    # Versions registered before corpus metadata used external source commit hashes.
+    dataset_key = params.get("dataset_key") or ("external" if source_commit != "unknown" else "wc2022")
+    match_count = int(params["train_match_count"])
+    corpus_name = "World Cup 2022" if dataset_key == "wc2022" else "External open-data"
 
     # Stage and verify in a temp directory before atomically replacing live serving artifacts.
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -148,29 +162,40 @@ def export_from_registry(
             "model_version": f"{model_name}-v{mv.version}",
             "registry_version": str(mv.version),
             "model_alias": alias,
-            "model_family": run.data.params.get("model_family", "unknown"),
+            "model_family": params.get("model_family", "unknown"),
             "mlflow_run_id": mv.run_id,
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
             "feature_names": list(FEATURE_NAMES),
             "neutral_length": round(neutral_length, 3),
             "difficulty_bands": list(DIFFICULTY_BANDS),
-            "dataset_revision": run.data.params.get("source_commit_sha", "unknown"),
-            "wc2022_source_revision": run.data.params.get("wc2022_source_revision", "unknown"),
-            "holdout_metrics": metrics,
+            "dataset_revision": wc_revision if dataset_key == "wc2022" else source_commit,
+            "wc2022_source_revision": wc_revision,
+            "dataset_key": dataset_key,
+            "display_label": params.get("display_label", f"{corpus_name} ({match_count} matches)"),
+            "train_match_count": match_count,
+            "train_pass_count": int(params["train_pass_count"]),
+            "refit_all_matches": params.get("refit_all_matches", "false").lower() == "true",
+            "cv_metrics": {k: float(v) for k, v in run.data.metrics.items() if k.startswith("cv_")},
+            "holdout_metrics": {k: float(v) for k, v in run.data.metrics.items() if k.startswith("holdout_wc2022_")},
             "parity_max_abs_diff": max_diff,
             "sha256": {ONNX_FILENAME: file_sha256(staged_onnx)},
         }
         staged_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
+        # Archive each verified export without changing the source training run.
+        with mlflow.start_run(
+            experiment_id=run.info.experiment_id,
+            run_name=f"onnx-export-{alias}-v{mv.version}",
+            tags={"source_run_id": mv.run_id, "model_alias": alias, "registry_version": str(mv.version)},
+        ):
+            mlflow.log_artifact(str(staged_onnx), artifact_path="onnx_export")
+            mlflow.log_artifact(str(staged_manifest), artifact_path="onnx_export")
+            mlflow.log_metric("onnx_parity_max_abs_diff", max_diff)
+
         final_onnx = output_dir / ONNX_FILENAME
         final_manifest = output_dir / MANIFEST_FILENAME
         os.replace(staged_onnx, final_onnx)
         os.replace(staged_manifest, final_manifest)
-
-    with mlflow.start_run(run_id=mv.run_id):
-        mlflow.log_artifact(str(final_onnx), artifact_path="onnx_export")
-        mlflow.log_artifact(str(final_manifest), artifact_path="onnx_export")
-        mlflow.log_metric("onnx_parity_max_abs_diff", max_diff)
 
     print(
         f"Exported {model_name} v{mv.version} (@{alias}, run={mv.run_id[:8]}) to {final_onnx} "
@@ -187,7 +212,7 @@ if __name__ == "__main__":
     parser.add_argument("--model-name", default=MODEL_NAME)
     parser.add_argument("--alias", default="champion")
     parser.add_argument("--version", default=None)
-    parser.add_argument("--output", type=Path, default=DEFAULT_MODEL_DIR)
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     export_from_registry(
         tracking_uri=args.tracking_uri,
