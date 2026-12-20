@@ -10,13 +10,11 @@ export function SimulatorDropdown<T extends string>({
   value,
   items,
   onChange,
-  align = "start",
 }: {
   label: string;
-  value: T | null;
+  value: T;
   items: readonly { value: T; label: string }[];
   onChange: (value: T) => void;
-  align?: "start" | "end";
 }) {
   const [open, setOpen] = useState(false);
   const container = useRef<HTMLDivElement>(null);
@@ -39,7 +37,7 @@ export function SimulatorDropdown<T extends string>({
   }
 
   return (
-    <div ref={container} className={cn("relative h-10 shrink-0", selected ? "w-32" : "ml-auto w-40")}>
+    <div ref={container} className="relative h-10 w-32 shrink-0">
       <CollapsibleRoot
         open={open}
         onBlur={(event) => {
@@ -53,8 +51,7 @@ export function SimulatorDropdown<T extends string>({
         }}
         className={cn(
           // The outer slot stays fixed while the trigger's own surface grows into the options panel.
-          "absolute top-0 max-w-[calc(100vw-2rem)] overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
-          align === "end" ? "right-0" : "left-0",
+          "absolute top-0 left-0 max-w-[calc(100vw-2rem)] overflow-hidden border bg-card motion-safe:transition-[width,border-radius,border-color,box-shadow] motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
           open
             ? "z-30 w-60 rounded-xl border-foreground ring-1 ring-foreground shadow-[0_10px_24px_-6px_rgba(10,10,10,0.14)]"
             : "z-10 w-full rounded-lg border-border shadow-xs hover:border-foreground/40",
@@ -92,7 +89,7 @@ export function SimulatorDropdown<T extends string>({
                   "flex min-h-9 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 text-left text-sm hover:bg-secondary focus-visible:bg-secondary",
                   item.value === value && "bg-secondary font-semibold",
                 )}
-                aria-pressed={value === null ? undefined : item.value === value}
+                aria-pressed={item.value === value}
               >
                 {item.label}
                 {item.value === value && <Check aria-hidden="true" className="size-3.5 shrink-0" />}

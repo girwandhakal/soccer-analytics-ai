@@ -20,25 +20,6 @@ const DEFAULT_PASS: XPassPredictRequest = {
   under_pressure: false, height_name: "Ground Pass", is_cross: false,
 };
 
-const EXAMPLES = [
-  { label: "Short pass to keep possession", pass: DEFAULT_PASS },
-  {
-    label: "Forward pass under pressure",
-    pass: {
-      start_x: 72, start_y: 34, end_x: 104, end_y: 46,
-      under_pressure: true, height_name: "Low Pass", is_cross: false,
-    },
-  },
-  {
-    label: "High cross into the box",
-    pass: {
-      start_x: 98, start_y: 12, end_x: 112, end_y: 38,
-      under_pressure: true, height_name: "High Pass", is_cross: true,
-    },
-  },
-] satisfies { label: string; pass: XPassPredictRequest }[];
-
-const EXAMPLE_ITEMS = EXAMPLES.map(({ label }) => ({ value: label, label }));
 const HEIGHTS = [
   { value: "Ground Pass", label: "Ground" },
   { value: "Low Pass", label: "Low" },
@@ -179,8 +160,8 @@ export function XPassSimulator() {
   const external = challenger?.prediction;
   const distance = Math.hypot(pass.end_x - pass.start_x, pass.end_y - pass.start_y);
 
-  function loadPass(next: XPassPredictRequest) {
-    setPass(next);
+  function resetPass() {
+    setPass(DEFAULT_PASS);
     setPitchRevision((revision) => revision + 1);
   }
 
@@ -191,18 +172,8 @@ export function XPassSimulator() {
   return (
     <div className="h-full overflow-y-auto px-4 pt-16 pb-10 sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-6xl">
-        <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <header className="mb-5">
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Pass completion simulator</h1>
-          <SimulatorDropdown
-            label="Load an example"
-            align="end"
-            items={EXAMPLE_ITEMS}
-            value={null}
-            onChange={(value) => {
-              const example = EXAMPLES.find(({ label }) => label === value);
-              if (example) loadPass(example.pass);
-            }}
-          />
         </header>
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1.9fr)_minmax(290px,1fr)]">
@@ -244,7 +215,7 @@ export function XPassSimulator() {
             <PassPitch key={pitchRevision} pass={pass} onChange={drawPass} />
             <div className="mt-2 flex min-h-10 items-center justify-between gap-2">
               <p className="text-sm font-semibold tabular-nums">{distance.toFixed(1)} yd</p>
-              <Button type="button" variant="ghost" className="text-muted-foreground" onClick={() => loadPass(DEFAULT_PASS)}>
+              <Button type="button" variant="ghost" className="text-muted-foreground" onClick={resetPass}>
                 <RotateCcw aria-hidden="true" /> Reset
               </Button>
             </div>
