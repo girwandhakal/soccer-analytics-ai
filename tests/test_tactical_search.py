@@ -140,13 +140,22 @@ def test_rest_similar_accepts_shot_uuid_without_encoder(search_stack):
 
 def test_status_and_metrics(search_stack, monkeypatch):
     _, gateway = search_stack
+    xpass_status = {
+        "ready": True,
+        "circuit_breaker": "closed",
+        "model_version": "soccer-xpass-v4",
+        "model_alias": "champion",
+        "mlflow_run_id": "run-1234",
+        "available_aliases": ["challenger", "champion"],
+    }
     monkeypatch.setattr("backend.api.main.get_inference_gateway", lambda: gateway)
+    monkeypatch.setattr("backend.api.main.get_xpass_gateway", lambda: Mock(readiness=Mock(return_value=xpass_status)))
     monkeypatch.setattr(gateway, "_encoder_request", Mock(return_value={"status": "ready"}))
     gateway.cache.ping.return_value = True
     with TestClient(create_app()) as client:
         assert client.get("/api/v1/system/status").json() == {
             "pgvector": True, "valkey": True, "bentoml": True, "indexed_sequence_count": 101,
-            "circuit_breaker": "closed", "model_version": "test-v1",
+            "circuit_breaker": "closed", "model_version": "test-v1", "xpass_scorer": xpass_status,
         }
         assert "inference_circuit_breaker_state" in client.get("/metrics").text
 
