@@ -243,7 +243,7 @@ function EntityMatchupCard({
                     }}
                     onMouseEnter={() => setActiveIndex(idx)}
                     className={cn(
-                      "flex cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors",
+                      "flex cursor-pointer items-center justify-between gap-2 rounded-[calc(var(--radius-xl)-6px)] px-2.5 py-1.5 text-left text-sm transition-colors",
                       isHighlighted && !isSelected && "bg-secondary",
                       isSelected && "bg-secondary font-bold text-foreground",
                       isOther && "opacity-50",

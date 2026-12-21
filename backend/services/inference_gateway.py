@@ -54,13 +54,15 @@ class EmbeddingResult:
 
 
 class CircuitBreaker:
-    def __init__(self, clock=monotonic):
+    def __init__(self, clock=monotonic, *, service_name: str = "tactical_encoder"):
         self._clock = clock
+        self._service_name = service_name
         self._lock = Lock()
         self._failures = 0
         self._opened_at: float | None = None
         self._probing = False
         self._generation = 0
+        BREAKER_STATE.labels(self._service_name).set(0)
 
     @property
     def state(self) -> str:
@@ -75,7 +77,7 @@ class CircuitBreaker:
                 if self._probing or self._clock() - self._opened_at < CIRCUIT_COOLDOWN_S:
                     return None
                 self._probing = True
-                BREAKER_STATE.labels("tactical_encoder").set(2)
+                BREAKER_STATE.labels(self._service_name).set(2)
             return self._generation
 
     def finish(self, generation: int, *, success: bool) -> None:
@@ -88,14 +90,14 @@ class CircuitBreaker:
                 if self._probing:
                     self._opened_at = None
                     self._probing = False
-                    BREAKER_STATE.labels("tactical_encoder").set(0)
+                    BREAKER_STATE.labels(self._service_name).set(0)
                 return
             self._failures += 1
             if self._failures >= 3:
                 self._opened_at = self._clock()
                 self._probing = False
                 self._generation += 1
-                BREAKER_STATE.labels("tactical_encoder").set(1)
+                BREAKER_STATE.labels(self._service_name).set(1)
 
 
 class InferenceGateway:

@@ -1,0 +1,10 @@
+.git
+.venv*
+open-data-master
+data/raw
+frontend
+docs
+tests
+**/__pycache__
+*.py[cod]
+.env

@@ -1,0 +1,9 @@
+service: "service:XPassScorer"
+include:
+  - "service.py"
+  - "export_onnx.py"
+  - "artifacts/"
+  - "../../ml/__init__.py"
+  - "../../ml/xpass_features.py"
+python:
+  requirements_txt: requirements.txt

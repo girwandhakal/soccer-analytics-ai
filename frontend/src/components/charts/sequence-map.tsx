@@ -569,7 +569,7 @@ function SequencePicker({
                   }}
                   aria-pressed={index === selectedIndex}
                   title={String(item.match_label ?? "Possession")}
-                  className="flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-xs tabular-nums hover:bg-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700 aria-pressed:bg-secondary"
+                  className="flex w-full items-center gap-3 rounded-[calc(var(--radius-xl)-7px)] px-2 py-1.5 text-left text-xs tabular-nums hover:bg-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-700 aria-pressed:bg-secondary"
                 >
                   <span className="min-w-0 flex-1 truncate">{item.match_label ?? "Possession"}</span>
                   <strong className="shrink-0 font-semibold">{rankingValue(item, scopeNote)}</strong>

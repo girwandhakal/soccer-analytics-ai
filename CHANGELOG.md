@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-20 18:30-06:00 — Interactive xPass simulator, MLflow pipeline, and Champion–Challenger serving (Closes #47, Closes #48)
+
+### What changed
+- **ML pipeline & MLflow (`ml/`, `services/mlflow/`):** Added shared 20-feature open-play `xPass` contract (`ml/xpass_features.py`), external `hudl/open-data` extractor (`ml/build_xpass_dataset.py` with hard WC 2022 hold-out guards), dual-mode trainer (`ml/train_xpass.py` supporting `--dataset external` and `--dataset wc2022` with 5-fold `match_id`-grouped CV metrics/plots + all-64-match refit), alias-scoped promotion (`ml/promote_xpass.py` exporting & verifying ONNX parity before flipping aliases), and a containerized MLflow Tracking Server & Model Registry (`services/mlflow/`, Compose `mlops` profile backed by Postgres `mlflow` DB + `mlflow_data` volume).
+- **Multi-model BentoML serving & FastAPI gateway (`services/xpass_scorer/`, `backend/`):** Added a lightweight ONNX Runtime BentoML container on port `3003` (`profile: [serving]`, repo-root `.dockerignore`, mounted `artifacts/{champion,challenger}/`), SHA-256 manifest verification, per-alias Prometheus metrics (`model_alias` label scraped by Prometheus), `GET /api/v1/xpass/models`, `POST /api/v1/xpass/predict` with unknown-alias `404` handling (without tripping the circuit breaker), parameterized `CircuitBreaker` labels (`tactical_encoder` vs `xpass_scorer`), and live `model_family` / `feature_count` / `cv_metrics` metadata passthrough.
+- **Interactive Pass Simulator UI (`frontend/`):** Added the `/simulator` route and `Simulator` nav pill with direct pitch drawing (`pass-pitch.tsx`, floating zero-shift tap-target hint pill + pulsing start ring), distinct pass controls (`Ground / Low / High` sliding toggle, expanding delivery dropdown, pressure switch), **`V1 | V2 | Both`** Champion–Challenger switcher (`V1` = external `soccer-xpass-v2`, `V2` = WC 2022 `soccer-xpass-v4`), animated zero-shift readouts (`Important features` with aligned `V1 | V2` comparison and no subtitle, `Model info` with separate parenthetical-free metric rows), and exact concentric border radii (`r_outer - border - padding`) across 5 frontend components.
+- **Tests:** Added `tests/test_xpass_features.py` and `tests/test_xpass_service.py` covering leakage guards, feature derivation, counterfactual zero-length skipping, manifest verification, alias routing, `404` non-tripping behavior, circuit-breaker gauge isolation, and FastAPI proxy validation.
+
+### Why
+- Closes the repository's biggest MLOps gap by adding a real end-to-end trained tabular model with experiment tracking, Model Registry alias promotion/rollback, ONNX parity verification, per-alias observability, and a live hypothetical-pass simulator tailored to World Cup 2022.
+
+### Key design choices
+- Kept WC 2022 `core.*` / `analytics.*` / `ai.*` tables untouched and trained/archived external data separately in gitignored `data/raw/xpass-train/` so the app database remains strictly World Cup 2022.
+- Served both `@champion` (WC 2022, 64 matches / 61,895 passes) and `@challenger` (external, 266 matches / 244,212 passes) from one lightweight BentoML container using alias-scoped artifact directories (`no image rebuild` needed on alias swaps) and MLflow-logged provenance.
+- Used `build_counterfactual_batch()` for model-faithful local feature contributions inside ONNX Runtime without adding `shap` to the serving image.
+
 ## 2026-12-19 00:57-06:00 — CI workflows and two-tier tactical retrieval eval gate (Closes #44)
 
 - Added `.github/workflows/ci.yml` with path-filtered jobs and a single `ci-gate` status aggregator covering backend unit tests (`pytest -m "not integration and not encoder and not eval"`), PostgreSQL + `pgvector/pgvector:pg18` migration idempotency and `analyst_readonly` isolation checks, `frontend/` lint/type-check/build, and `services/tactical_encoder` Docker build + live HTTP smoke checks (`/healthz`, `/readyz`, `/metrics`, and `test_live_encoder_contract`).

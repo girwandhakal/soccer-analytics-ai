@@ -1,0 +1,8 @@
+bentoml==1.4.39
+# Newer aiohttp releases can disconnect BentoML's private model worker.
+aiohttp==3.12.15
+fastapi==0.116.1
+numpy==2.2.6
+onnxruntime==1.22.1
+prometheus-client==0.22.1
+pydantic==2.11.7

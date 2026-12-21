@@ -1,5 +1,7 @@
 /open-data-master/
 /data/raw/
+/services/xpass_scorer/artifacts/
+/mlartifacts/
 /.agents/
 /docs/
 .env
