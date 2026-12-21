@@ -202,6 +202,9 @@ class XPassModelInfo(BaseModel):
     train_match_count: int
     train_pass_count: int
     refit_all_matches: bool
+    model_family: str | None = None
+    feature_count: int | None = None
+    cv_metrics: dict[str, float] = Field(default_factory=dict)
 
 
 class XPassModelsResponse(BaseModel):

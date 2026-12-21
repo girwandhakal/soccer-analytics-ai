@@ -9,7 +9,6 @@ import subprocess
 from typing import Any
 
 import numpy as np
-import pandas as pd
 
 from ml.xpass_features import (
     CORE_COMPETITIONS,
@@ -140,6 +139,8 @@ def build_dataset(
     competitions: tuple[tuple[int, int], ...] = CORE_COMPETITIONS,
     holdout_index: Path = DEFAULT_HOLDOUT_INDEX,
 ) -> dict[str, Any]:
+    import pandas as pd
+
     holdout_ids = load_holdout_match_ids(holdout_index)
     assert_no_holdout_leakage(competitions, [], holdout_ids)
 

@@ -39,6 +39,9 @@ def _model_info(alias: str) -> dict:
         "train_match_count": 64 if champion else 266,
         "train_pass_count": 61895 if champion else 244212,
         "refit_all_matches": champion,
+        "model_family": "lightgbm",
+        "feature_count": len(FEATURE_NAMES),
+        "cv_metrics": {"cv_roc_auc": 0.924, "cv_brier_score": 0.074, "cv_ece_10bin": 0.005},
     }
 
 

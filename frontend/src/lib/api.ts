@@ -856,6 +856,9 @@ type XPassCorpus = {
 
 export type XPassModelInfo = XPassModelIdentity & XPassCorpus & {
   refit_all_matches: boolean;
+  model_family?: string | null;
+  feature_count?: number | null;
+  cv_metrics?: Record<string, number>;
 };
 
 export type XPassModelsResponse = {

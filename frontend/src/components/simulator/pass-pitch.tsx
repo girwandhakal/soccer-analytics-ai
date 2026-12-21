@@ -145,13 +145,23 @@ export function PassPitch({
   }
 
   const shown = preview ?? path;
+  const awaitingTarget = Boolean(tapStart && !preview);
   return (
     <>
-      <p className="mb-2 text-xs text-muted-foreground empty:sr-only sm:text-sm" aria-live="polite">
-        {tapStart && "Tap the target to finish the pass."}
-      </p>
       <p id={keyboardHintId} className="sr-only">Use the arrow keys to move this point. Hold Shift for larger steps.</p>
-      <div className="overflow-hidden rounded-lg bg-[#eef5f2]">
+      <div className="relative overflow-hidden rounded-lg bg-[#eef5f2]">
+        <div
+          aria-live="polite"
+          className="pointer-events-none absolute top-2.5 right-0 left-0 z-10 flex justify-center px-3"
+        >
+          <span
+            className={`rounded-full border border-border/80 bg-card/92 px-3 py-1 text-xs font-medium text-foreground shadow-xs backdrop-blur-xs motion-safe:transition-[opacity,transform] motion-safe:duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              awaitingTarget ? "translate-y-0 opacity-100" : "-translate-y-1 opacity-0"
+            }`}
+          >
+            {tapStart ? "Tap the target to finish the pass." : ""}
+          </span>
+        </div>
         <SoccerPitch interactive className="block w-full lg:max-h-[min(55dvh,37rem)]">
           <defs>
             <marker id={markerId} markerWidth="4" markerHeight="4" refX="3.7" refY="2" orient="auto">
@@ -173,7 +183,10 @@ export function PassPitch({
             }}
           >
             <rect width={120} height={80} fill="transparent" className="cursor-crosshair" />
-            <g opacity={tapStart && !preview ? 0.3 : 1}>
+            <g
+              opacity={awaitingTarget ? 0.3 : 1}
+              className="motion-safe:transition-opacity motion-safe:duration-200"
+            >
               <g pointerEvents="none" aria-hidden="true">
                 <PassArrow path={shown} markerId={markerId} />
               </g>
@@ -215,8 +228,19 @@ export function PassPitch({
                 );
               })}
             </g>
-            {tapStart && !preview && (
-              <circle cx={tapStart.x} cy={tapStart.y} r={2.4} fill={PITCH_INK} stroke="white" strokeWidth={0.7} pointerEvents="none" />
+            {awaitingTarget && tapStart && (
+              <g pointerEvents="none" aria-hidden="true">
+                <circle
+                  cx={tapStart.x}
+                  cy={tapStart.y}
+                  r={3.2}
+                  fill={PITCH_INK}
+                  opacity={0.22}
+                  className="origin-center motion-safe:animate-ping"
+                  style={{ transformBox: "fill-box" }}
+                />
+                <circle cx={tapStart.x} cy={tapStart.y} r={2.4} fill={PITCH_INK} stroke="white" strokeWidth={0.7} />
+              </g>
             )}
           </g>
         </SoccerPitch>

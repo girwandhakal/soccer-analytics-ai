@@ -292,7 +292,7 @@ function AddToDashboardPicker({
                         disabled={savingId !== null}
                         onClick={() => handlePinTo(d.dashboard_id, d.title)}
                         className={cn(
-                          "flex w-full items-center justify-between gap-2 rounded-lg px-1.5 py-1.5 text-left text-xs text-foreground hover:bg-secondary disabled:opacity-50",
+                          "flex w-full items-center justify-between gap-2 rounded-[calc(var(--radius-xl)-7px)] px-1.5 py-1.5 text-left text-xs text-foreground hover:bg-secondary disabled:opacity-50",
                           isPinned && "bg-secondary font-semibold",
                         )}
                       >
@@ -313,7 +313,7 @@ function AddToDashboardPicker({
                   tabIndex={open ? 0 : -1}
                   disabled={savingId !== null}
                   onClick={handleCreateAndPin}
-                  className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1.5 text-left text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-50"
+                  className="flex w-full items-center gap-1.5 rounded-[calc(var(--radius-xl)-7px)] px-1.5 py-1.5 text-left text-xs font-semibold text-foreground hover:bg-secondary disabled:opacity-50"
                 >
                   <Plus className="size-3.5 shrink-0" />
                   <span>{savingId === "__new__" ? "Creating..." : "New Dashboard"}</span>

@@ -175,6 +175,9 @@ def _ready_payload() -> dict:
         alias: {
             **ModelInfo.model_validate(manifest).model_dump(),
             "refit_all_matches": manifest.get("refit_all_matches", False),
+            "model_family": manifest.get("model_family"),
+            "feature_count": len(manifest.get("feature_names", ())),
+            "cv_metrics": manifest.get("cv_metrics") or {},
         }
         for alias, manifest in load_alias_manifests(directory).items()
     }
