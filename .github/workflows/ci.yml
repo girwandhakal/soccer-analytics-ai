@@ -298,11 +298,9 @@ jobs:
           cache-to: type=gha,mode=max,scope=xpass-scorer
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.13'
-          cache: pip
-          cache-dependency-path: requirements-dev.txt
-      - name: Install test and ONNX converter dependencies
-        run: python -m pip install -r requirements-dev.txt skl2onnx==1.18.0
+          python-version: '3.11'
+      - name: Install pinned ONNX converter dependencies
+        run: python -m pip install numpy==2.2.6 scikit-learn==1.6.1 onnx==1.17.0 skl2onnx==1.18.0
       - name: Generate synthetic champion and challenger ONNX artifacts
         run: |
           python - <<'PY'
