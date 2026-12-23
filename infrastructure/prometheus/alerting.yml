@@ -1,0 +1,109 @@
+groups:
+  - name: xpass_serving
+    interval: 15s
+    rules:
+      - alert: XPassInferenceLatencyHigh
+        expr: >-
+          histogram_quantile(
+            0.95,
+            sum by (le, model_alias) (rate(xpass_inference_seconds_bucket[5m]))
+          ) > 0.20
+          and on (model_alias)
+          sum by (model_alias) (rate(xpass_inference_seconds_count[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: xpass_scorer
+        annotations:
+          summary: "High xPass ONNX inference latency ({{ $labels.model_alias }})"
+          description: "p95 ONNX Runtime inference latency for {{ $labels.model_alias }} is {{ $value | humanizeDuration }} (> 200ms) over 5m."
+
+      - alert: XPassGatewayLatencyHigh
+        expr: >-
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(xpass_gateway_duration_seconds_bucket[5m]))
+          ) > 0.35
+          and
+          sum(rate(xpass_gateway_duration_seconds_count[5m])) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: xpass_scorer
+        annotations:
+          summary: "High xPass gateway end-to-end latency"
+          description: "p95 FastAPI-to-xPass round-trip latency is {{ $value | humanizeDuration }} (> 350ms, approaching the 500ms timeout) over 5m."
+
+      - alert: XPassGatewayErrorRateHigh
+        # Exclude alias_not_found so client 404 probes do not page as backend outages.
+        expr: >-
+          (
+            sum(rate(xpass_gateway_requests_total{status=~"error|circuit_open"}[5m]))
+            /
+            sum(rate(xpass_gateway_requests_total[5m]))
+          ) > 0.05
+          and
+          sum(rate(xpass_gateway_requests_total[5m])) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          service: xpass_scorer
+        annotations:
+          summary: "High xPass gateway error rate"
+          description: "More than 5% of xPass gateway requests are failing or blocked by an open circuit ({{ $value | humanizePercentage }}) over 5m."
+
+      - alert: XPassMeanProbShift
+        # Compares live online outputs only; offline quality metrics stay in MLflow.
+        expr: >-
+          abs(
+            (
+              sum(rate(xpass_predicted_prob_sum{model_alias="champion"}[15m]))
+              / sum(rate(xpass_predicted_prob_count{model_alias="champion"}[15m]))
+            )
+            -
+            (
+              sum(rate(xpass_predicted_prob_sum{model_alias="challenger"}[15m]))
+              / sum(rate(xpass_predicted_prob_count{model_alias="challenger"}[15m]))
+            )
+          ) > 0.15
+          and
+          sum(rate(xpass_predicted_prob_count{model_alias="champion"}[15m])) > 0.05
+          and
+          sum(rate(xpass_predicted_prob_count{model_alias="challenger"}[15m])) > 0.05
+        for: 15m
+        labels:
+          severity: info
+          service: xpass_scorer
+        annotations:
+          summary: "xPass champion vs challenger mean probability shift"
+          description: "Mean predicted probability differs by {{ $value | printf \"%.3f\" }} (> 0.15) between champion and challenger over 15m."
+
+  - name: inference_resilience
+    interval: 15s
+    rules:
+      - alert: InferenceCircuitBreakerOpen
+        expr: inference_circuit_breaker_state{service=~"xpass_scorer|tactical_encoder"} == 1
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Inference circuit breaker open ({{ $labels.service }})"
+          description: "FastAPI circuit breaker for {{ $labels.service }} has remained open for 1m."
+
+      - alert: InferenceCircuitBreakerHalfOpenStuck
+        expr: inference_circuit_breaker_state{service=~"xpass_scorer|tactical_encoder"} == 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Inference circuit breaker stuck half-open ({{ $labels.service }})"
+          description: "FastAPI circuit breaker for {{ $labels.service }} has remained in half-open probe state for 5m."
+
+      - alert: ServiceScrapeDown
+        expr: up{job=~"xpass-scorer|tactical-encoder|fastapi"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus scrape target down ({{ $labels.job }})"
+          description: "Target {{ $labels.instance }} for job {{ $labels.job }} has been unreachable for 2m."

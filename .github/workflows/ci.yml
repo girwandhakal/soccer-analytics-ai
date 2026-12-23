@@ -23,6 +23,8 @@ jobs:
       db: ${{ steps.filter.outputs.db }}
       frontend: ${{ steps.filter.outputs.frontend }}
       encoder: ${{ steps.filter.outputs.encoder }}
+      xpass: ${{ steps.filter.outputs.xpass }}
+      observability: ${{ steps.filter.outputs.observability }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -33,6 +35,8 @@ jobs:
               - 'backend/**'
               - 'data/**'
               - 'evaluation/**'
+              - 'ml/**'
+              - 'services/xpass_scorer/**'
               - 'tests/**'
               - 'requirements-dev.txt'
               - 'pyproject.toml'
@@ -48,6 +52,19 @@ jobs:
             encoder:
               - 'services/tactical_encoder/**'
               - 'tests/test_sequence_builder.py'
+              - 'docker-compose.yml'
+              - '.github/workflows/ci.yml'
+            xpass:
+              - 'services/xpass_scorer/**'
+              - 'ml/__init__.py'
+              - 'ml/xpass_features.py'
+              - 'tests/test_xpass_service.py'
+              - '.dockerignore'
+              - 'docker-compose.yml'
+              - '.github/workflows/ci.yml'
+            observability:
+              - 'infrastructure/prometheus/**'
+              - 'infrastructure/grafana/**'
               - 'docker-compose.yml'
               - '.github/workflows/ci.yml'
 
@@ -259,10 +276,218 @@ jobs:
         if: always()
         run: docker rm -f tactical-encoder-ci || true
 
+  xpass-docker-smoke:
+    name: xPass scorer Docker build & smoke test
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.xpass == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      XPASS_URL: http://127.0.0.1:3003
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build xpass-scorer image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: services/xpass_scorer/Dockerfile
+          load: true
+          tags: xpass-scorer:ci
+          cache-from: type=gha,scope=xpass-scorer
+          cache-to: type=gha,mode=max,scope=xpass-scorer
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install pinned ONNX converter dependencies
+        run: python -m pip install numpy==2.2.6 scikit-learn==1.6.1 onnx==1.17.0 skl2onnx==1.18.0
+      - name: Generate synthetic champion and challenger ONNX artifacts
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          import numpy as np
+          from skl2onnx import convert_sklearn
+          from skl2onnx.common.data_types import FloatTensorType
+          from sklearn.linear_model import LogisticRegression
+
+          from ml.xpass_features import FEATURE_NAMES, FEATURE_SCHEMA_VERSION, derive_feature_vector, file_sha256
+
+          out_root = Path(os.environ["RUNNER_TEMP"]) / "xpass-artifacts"
+          rng = np.random.default_rng(42)
+          # Center synthetic samples around a real pitch pass so both aliases stay unsaturated.
+          base_vec = derive_feature_vector(start_x=60.0, start_y=40.0, end_x=78.0, end_y=44.0)
+          x = (base_vec + rng.normal(scale=0.5, size=(64, len(FEATURE_NAMES)))).astype(np.float32)
+
+          for alias, version, pos_rate in (("champion", "ci-v2", 0.8), ("challenger", "ci-v1", 0.2)):
+              y = (np.arange(len(x)) < int(len(x) * pos_rate)).astype(int)
+              clf = LogisticRegression(C=0.05, max_iter=200).fit(x, y)
+              onnx_model = convert_sklearn(
+                  clf,
+                  initial_types=[("features", FloatTensorType([None, len(FEATURE_NAMES)]))],
+                  target_opset=17,
+                  options={id(clf): {"zipmap": False}},
+              )
+              alias_dir = out_root / alias
+              alias_dir.mkdir(parents=True, exist_ok=True)
+              onnx_path = alias_dir / "model.onnx"
+              onnx_path.write_bytes(onnx_model.SerializeToString())
+              manifest = {
+                  "model_name": "soccer-xpass",
+                  "model_version": version,
+                  "model_alias": alias,
+                  "mlflow_run_id": f"ci-{alias}",
+                  "feature_schema_version": FEATURE_SCHEMA_VERSION,
+                  "feature_names": list(FEATURE_NAMES),
+                  "dataset_revision": "ci-synthetic",
+                  "sha256": {"model.onnx": file_sha256(onnx_path)},
+              }
+              (alias_dir / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+          print(f"Generated synthetic artifacts under {out_root}")
+          PY
+          chmod -R a+rX "$RUNNER_TEMP/xpass-artifacts"
+      - name: Start container and wait for /readyz
+        run: |
+          docker run -d --name xpass-scorer-ci \
+            -p 127.0.0.1:3003:3003 \
+            -v "$RUNNER_TEMP/xpass-artifacts:/app/artifacts:ro" \
+            -e XPASS_MODEL_DIR=/app/artifacts \
+            xpass-scorer:ci
+          for i in $(seq 1 30); do
+            if curl -sf "$XPASS_URL/readyz" > /tmp/xpass-readyz.json; then
+              cat /tmp/xpass-readyz.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::xpass-scorer failed to become ready within 60s"
+          docker logs xpass-scorer-ci
+          exit 1
+      - name: Smoke-test /healthz, /readyz, /v1/predict, and /metrics
+        run: |
+          python - <<'PY'
+          import json
+          import math
+          from urllib.error import HTTPError
+          from urllib.request import Request, urlopen
+
+          base = "http://127.0.0.1:3003"
+          with urlopen(f"{base}/healthz", timeout=10) as resp:
+              assert resp.status == 200 and json.load(resp) == {"status": "ok"}
+
+          with urlopen(f"{base}/readyz", timeout=10) as resp:
+              ready = json.load(resp)
+              assert resp.status == 200 and ready["status"] == "ready"
+              assert ready["default_alias"] == "champion"
+              aliases = {m["model_alias"] for m in ready["models"]}
+              assert {"champion", "challenger"} <= aliases, aliases
+
+          sample = {
+              "start_x": 60.0,
+              "start_y": 40.0,
+              "end_x": 78.0,
+              "end_y": 44.0,
+              "under_pressure": False,
+              "height_name": "Ground Pass",
+              "is_cross": False,
+          }
+          probs = {}
+          for alias in ("champion", "challenger"):
+              req = Request(
+                  f"{base}/v1/predict",
+                  data=json.dumps({**sample, "model_alias": alias}).encode("utf-8"),
+                  headers={"Content-Type": "application/json"},
+              )
+              with urlopen(req, timeout=10) as resp:
+                  payload = json.load(resp)
+                  assert resp.status == 200 and payload["model_alias"] == alias
+                  prob = payload["probability"]
+                  assert math.isfinite(prob) and 0.0 <= prob <= 1.0
+                  assert payload["contributions"]
+                  assert payload["difficulty_band"] in {"Easy", "Medium", "Hard", "Very Hard"}
+                  probs[alias] = prob
+          assert probs["champion"] != probs["challenger"], probs
+
+          missing_req = Request(
+              f"{base}/v1/predict",
+              data=json.dumps({**sample, "model_alias": "nonexistent"}).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+          )
+          try:
+              urlopen(missing_req, timeout=10)
+              raise AssertionError("Expected 404 for unknown model_alias")
+          except HTTPError as exc:
+              assert exc.code == 404, exc.code
+
+          with urlopen(f"{base}/metrics", timeout=10) as resp:
+              body = resp.read().decode("utf-8")
+              assert resp.status == 200
+              for token in (
+                  "xpass_requests_total",
+                  'model_alias="champion"',
+                  'model_alias="challenger"',
+                  "xpass_inference_seconds_bucket",
+                  "xpass_predicted_prob_bucket",
+              ):
+                  assert token in body, f"Missing {token!r} in /metrics"
+          print("Verified xPass /healthz, /readyz, /v1/predict (champion/challenger/404), and /metrics.")
+          PY
+      - name: Collect logs on failure
+        if: failure()
+        run: docker logs xpass-scorer-ci || true
+      - name: Stop container
+        if: always()
+        run: docker rm -f xpass-scorer-ci || true
+
+  observability-validate:
+    name: Prometheus rules & Grafana dashboard validation
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.observability == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Prometheus config and alerting rules
+        run: |
+          docker run --rm \
+            -v "$PWD/infrastructure/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool \
+            prom/prometheus:v3.5.0 \
+            check config /etc/prometheus/prometheus.yml
+          docker run --rm \
+            -v "$PWD/infrastructure/prometheus:/etc/prometheus:ro" \
+            --entrypoint promtool \
+            prom/prometheus:v3.5.0 \
+            check rules /etc/prometheus/alerting.yml
+      - name: Validate Grafana dashboard JSON files
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          dashboards = sorted(Path("infrastructure/grafana/dashboards").glob("*.json"))
+          assert dashboards, "No Grafana dashboards found"
+          seen_uids = set()
+          for path in dashboards:
+              data = json.loads(path.read_text(encoding="utf-8"))
+              uid = data.get("uid")
+              assert uid and uid not in seen_uids, f"Missing or duplicate uid in {path}"
+              seen_uids.add(uid)
+              panel_ids = [panel["id"] for panel in data["panels"]]
+              assert len(panel_ids) == len(set(panel_ids)), f"Duplicate panel IDs in {path}"
+              for panel in data["panels"]:
+                  ds = panel.get("datasource")
+                  if isinstance(ds, dict):
+                      assert ds.get("uid") == "prometheus", f"Unexpected datasource in {path}: {ds}"
+          print(f"Validated {len(dashboards)} Grafana dashboard(s): {sorted(seen_uids)}")
+          PY
+
   ci-gate:
     name: CI gate
     if: always()
-    needs: [changes, backend-unit, db-migrations, frontend, encoder-docker-smoke]
+    needs: [changes, backend-unit, db-migrations, frontend, encoder-docker-smoke, xpass-docker-smoke, observability-validate]
     runs-on: ubuntu-latest
     steps:
       - name: Verify all required checks passed or were path-skipped
