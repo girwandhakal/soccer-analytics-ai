@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-23 00:45-06:00 — xPass observability: Grafana dashboard, Prometheus alerts, and CI Docker smoke test (Closes #54)
+
+### What changed
+- **Grafana & Prometheus (`infrastructure/`):** Added auto-provisioned `xPass Model Serving` dashboard (`infrastructure/grafana/dashboards/aiops_xpass_serving.json`) comparing `champion` vs `challenger` request rate, `p50`/`p95`/`p99` ONNX latency, predicted probability mean/median/spread/heatmaps, FastAPI gateway status/latency, circuit-breaker state (`xpass_scorer` vs `tactical_encoder`), and scrape health. Added `infrastructure/prometheus/alerting.yml` wired via relative `rule_files` in `prometheus.yml` and bind-mounted in `docker-compose.yml`.
+- **Metric hygiene (`backend/`, `services/xpass_scorer/`):** Pre-registered `inference_circuit_breaker_state{service="xpass_scorer"}` to `0` at import time in `backend/services/inference_gateway.py` and added explicit sub-second buckets `(0.001..2.5)` to `xpass_inference_seconds` in `services/xpass_scorer/service.py`.
+- **CI (`.github/workflows/ci.yml`):** Expanded the `backend` path filter with `ml/**` and `services/xpass_scorer/**`; added `xpass-docker-smoke` (repo-root build, synthetic `champion`/`challenger` ONNX fixtures with distinct probabilities, `/healthz`, `/readyz`, `/v1/predict`, unknown-alias `404`, and `/metrics` assertions) and `observability-validate` (`promtool` + Grafana JSON validation); registered both in `ci-gate.needs`.
+
+### Why
+- Closes the observability and CI gap on top of the live online `xPass` metrics already emitted by `xpass-scorer` and FastAPI (offline CV/hold-out quality metrics remain in MLflow).
+
+### Key design choices
+- Excluded client `status="alias_not_found"` `404`s from error-rate alerting and added minimum-traffic denominator guards so idle stacks do not false-alert.
+- Generated deterministic synthetic ONNX artifacts centered on a real pitch pass inside CI because `/services/xpass_scorer/artifacts/` is gitignored; asserted distinct probabilities between `champion` and `challenger` to catch broken alias routing.
+- Used a relative `rule_files: ["alerting.yml"]` path so `promtool check config` works identically on host/CI and inside the Prometheus container.
+
 ## 2026-12-20 18:30-06:00 — Interactive xPass simulator, MLflow pipeline, and Champion–Challenger serving (Closes #47, Closes #48)
 
 ### What changed

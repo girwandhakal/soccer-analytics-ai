@@ -21,8 +21,10 @@ SEARCH_REQUESTS = Counter("tactical_search_requests_total", "Tactical searches",
 SEARCH_DURATION = Histogram("tactical_search_duration_seconds", "Tactical search latency", ["stage"])
 CACHE_OPS = Counter("valkey_cache_ops_total", "Valkey cache lookups and errors", ["cache_type", "outcome"])
 CACHE_ERRORS = Counter("valkey_errors_total", "Valkey operation failures")
-BREAKER_STATE = Gauge("inference_circuit_breaker_state", "Encoder circuit state", ["service"])
+BREAKER_STATE = Gauge("inference_circuit_breaker_state", "Inference circuit state", ["service"])
 BREAKER_STATE.labels("tactical_encoder").set(0)
+# Pre-register xpass_scorer so /metrics exposes both breaker series before the first xPass call.
+BREAKER_STATE.labels("xpass_scorer").set(0)
 
 EMBEDDING_DIMENSION = 384
 EMBED_TTL_S = 86400

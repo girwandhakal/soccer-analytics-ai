@@ -38,7 +38,11 @@ REQUESTS = metrics.Counter(
     "xpass_requests_total", "xPass prediction HTTP requests", labelnames=["model_alias"]
 )
 INFERENCE_TIME = metrics.Histogram(
-    "xpass_inference_seconds", "ONNX Runtime xPass inference time", labelnames=["model_alias"]
+    "xpass_inference_seconds",
+    "ONNX Runtime xPass inference time",
+    labelnames=["model_alias"],
+    # Finer sub-25ms buckets preserve p50/p95 resolution for CPU ONNX under the 500ms gateway timeout.
+    buckets=(0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5),
 )
 PREDICTED_PROB = metrics.Histogram(
     "xpass_predicted_prob",
