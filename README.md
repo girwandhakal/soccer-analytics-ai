@@ -62,7 +62,14 @@ Offline **xPass** model metrics recorded from the exported LightGBM ONNX artifac
 | `@challenger` (`V1`) | `soccer-xpass-v2` | External open-data (266 matches, 244,212 passes) | 5-fold CV | `0.2511` | `0.0770` | `0.9242` | `0.9811` | `0.0038` | `1.19e-7` |
 | `@challenger` (`V1`) | `soccer-xpass-v2` | External open-data (266 matches, 244,212 passes) | WC 2022 hold-out (zero-shot) | `0.2390` | `0.0725` | `0.9273` | `0.9828` | `0.0055` | `1.19e-7` |
 
-> **Online latency & retrieval eval:** Run `python -m evaluation.tactical_search.run_eval` against the golden query set or inspect the **xPass Model Serving** Grafana dashboard for live `p50`/`p95`/`p99` ONNX and gateway latency under load.
+> **Online latency, load testing & quantization benchmarks:** See [evaluation/benchmarks/BENCHMARK_REPORT.md](evaluation/benchmarks/BENCHMARK_REPORT.md) (raw JSON/Markdown summaries in `evaluation/benchmarks/results/`).
+
+| Benchmark (`k6` / `onnxruntime`, CPU) | Throughput | p50 (ms) | p95 (ms) | p99 (ms) | Notes |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `xpass-scorer` direct (`@champion`, 10 VUs) | `267.18 RPS` | `33.45` | `63.28` | `108.43` | `0.00%` errors, `232.1 MiB` peak RAM |
+| FastAPI `POST /api/v1/xpass/predict` (10 VUs) | `149.98 RPS` | `54.61` | `125.35` | `200.34` | `0.00%` errors, `< 500 ms` timeout budget |
+| Tactical search **cold** vs **warm** Valkey (4 VUs) | `20.67 → 73.83 RPS` | `178.74 → 51.43` | `271.78 → 64.90` | `367.64 → 74.39` | **4.19×** p95 speedup, **67×** lower encoder CPU |
+| `bge-small-en-v1.5` FP32 → dynamic INT8 (`batch=1`) | `57.7 → 182.0 texts/s` | `16.27 → 5.03` | `21.42 → 7.39` | `40.46 → 8.45` | **3.94×** smaller (`126.9 → 32.2 MiB`), **2.90×** p95 faster; cosine `0.9779` (kept FP32 default) |
 
 ---
 

@@ -1,0 +1,37 @@
+{
+  "label": "xpass-gateway-champion",
+  "target": "xpass",
+  "target_url": "http://127.0.0.1:8000/api/v1/xpass/predict",
+  "cache_mode": "na",
+  "profile": "steady",
+  "vus": 10,
+  "duration": "15s",
+  "runner": "docker:grafana/k6:0.57.0",
+  "timestamp_utc": "2026-12-31T05:45:53.830167+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.18",
+    "cpu_count": 16
+  },
+  "exit_code": 0,
+  "metrics": {
+    "p50_ms": 54.607,
+    "p95_ms": 125.354,
+    "p99_ms": 200.336,
+    "avg_ms": 66.227,
+    "max_ms": 277.603,
+    "rps": 149.98,
+    "total_requests": 2255,
+    "error_rate": 0.0,
+    "checks_pass_rate": 1.0
+  },
+  "resources": {
+    "aisoccer-xpass-scorer-1": {
+      "cpu_pct_mean": 86.09,
+      "cpu_pct_peak": 123.98,
+      "mem_mib_mean": 248.53,
+      "mem_mib_peak": 252.9,
+      "samples": 8
+    }
+  }
+}
