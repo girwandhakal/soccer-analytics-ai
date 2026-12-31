@@ -1,0 +1,102 @@
+name: Text-to-SQL Analyst Eval Gate
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - 'backend/agents/**'
+      - 'backend/sql/**'
+      - 'backend/api/visuals.py'
+      - 'data/metrics/**'
+      - 'evaluation/text_to_sql/**'
+      - 'tests/test_text_to_sql_eval.py'
+      - 'tests/test_agent_tracing.py'
+      - '.github/workflows/text-to-sql-eval-gate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'backend/agents/**'
+      - 'backend/sql/**'
+      - 'backend/api/visuals.py'
+      - 'data/metrics/**'
+      - 'evaluation/text_to_sql/**'
+      - 'tests/test_text_to_sql_eval.py'
+      - 'tests/test_agent_tracing.py'
+      - '.github/workflows/text-to-sql-eval-gate.yml'
+  schedule:
+    # Nightly live LLM regression run at 08:00 UTC.
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  eval-pr-deterministic:
+    name: PR deterministic Text-to-SQL gate
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.action != 'labeled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run deterministic PR evaluation (no live OpenAI tokens)
+        run: |
+          python -m evaluation.text_to_sql.run_eval \
+            --mode deterministic \
+            --golden evaluation/text_to_sql/pr_golden_cases.json \
+            --output-json eval-text-to-sql-pr.json \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            --summary-label "PR Deterministic"
+      - name: Run Text-to-SQL eval and tracing unit tests
+        run: python -m pytest tests/test_text_to_sql_eval.py tests/test_agent_tracing.py tests/test_sql_gate.py -m "not integration"
+      - name: Upload eval-text-to-sql-pr.json artifact
+        if: always() && hashFiles('eval-text-to-sql-pr.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-text-to-sql-pr-report
+          path: eval-text-to-sql-pr.json
+          retention-days: 14
+
+  eval-live-llm:
+    name: Live LLM Text-to-SQL evaluation gate
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-llm-eval'))
+    # Self-hosted runner must provide OPENAI_API_KEY and the populated World Cup 2022 PostgreSQL DB.
+    runs-on: [self-hosted, soccer-world-cup]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run full 60-case live LLM evaluation
+        run: |
+          python -m evaluation.text_to_sql.run_eval \
+            --mode live \
+            --golden evaluation/text_to_sql/golden_cases.json \
+            --output-json eval-text-to-sql-live.json \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            --summary-label "Full Live LLM" \
+            --min-execution-accuracy 0.80 \
+            --min-safety-rejection-rate 1.00 \
+            --min-clarification-accuracy 0.85 \
+            --max-retry-rate 0.30 \
+            --max-cost-per-turn-usd 0.01
+      - name: Upload eval-text-to-sql-live.json artifact
+        if: always() && hashFiles('eval-text-to-sql-live.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-text-to-sql-live-report
+          path: eval-text-to-sql-live.json
+          retention-days: 30
