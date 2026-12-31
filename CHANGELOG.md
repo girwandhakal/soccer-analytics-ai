@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-30 23:39-06:00 — xPass drift detection and automated promotion gate (Closes #56)
+
+### What changed
+- **Drift detection (`ml/drift_check.py`):** Added a pure-NumPy feature and calibration drift CLI outputting JSON and self-contained HTML reports (inline SVG reliability curve, zero external assets). Computes quantile-binned smoothed PSI for all `12` continuous features, two-bin smoothed PSI for all `8` binary features, pure-NumPy two-sample KS `(D, p)` with effect-size gating, and outcome/calibration metrics (`log_loss`, `brier_score`, 10-bin `ece_10bin`, reliability bins, optional baseline deltas).
+- **Promotion gate (`ml/promotion_gate.py`):** Added a paired champion-vs-challenger gate evaluated on a shared match-grouped hold-out slice enforcing `log_loss` improvement margin (`0.0005`), `brier_score` (`<= 0.001`) and `ece_10bin` (`<= 0.005`) non-regression guardrails, optional match-level block bootstrap 95% CIs, and `--dry-run` default safety. Delegates actual promotion to `ml.promote_xpass.promote()` only when `--apply` is passed and the gate passes.
+- **Workflow & tests (`.github/workflows/xpass-drift-gate.yml`, `tests/`):** Added a weekly scheduled / `workflow_dispatch` workflow targeting `[self-hosted, soccer-world-cup]` that captures drift exit code `1` so `status` is exported before uploading artifacts, plus offline unit tests in `tests/test_xpass_drift.py` and `tests/test_xpass_promotion_gate.py`.
+
+### Why
+- Closes the full `xPass` MLOps loop (`train → track → serve → monitor → detect drift → retrain → gate`) by catching input covariate shifts and calibration degradation that Prometheus `XPassMeanProbShift` alone cannot detect.
+
+### Key design choices
+- Implemented exact empirical-CDF two-sample KS with Stephens-adjusted asymptotic Kolmogorov p-value in pure NumPy so drift checks and unit tests require zero new dependency pins beyond `requirements-dev.txt`.
+- Paired KS p-value with a minimum effect size (`D >= 0.05`) and required `min_samples = 500` to prevent large-N and small-sample false alarms.
+- Always evaluated `@champion` and candidate models on the exact same held-out slice grouped by `match_id` and delegated promotion to `ml.promote_xpass.promote()` so ONNX export parity is verified before reassigning aliases.
+
 ## 2026-12-23 00:45-06:00 — xPass observability: Grafana dashboard, Prometheus alerts, and CI Docker smoke test (Closes #54)
 
 ### What changed
