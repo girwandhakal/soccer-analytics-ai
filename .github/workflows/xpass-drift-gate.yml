@@ -1,0 +1,127 @@
+name: xPass Drift Check & Promotion Gate
+
+on:
+  schedule:
+    # Weekly drift check on Mondays at 08:00 UTC.
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+    inputs:
+      competition_id:
+        description: 'StatsBomb competition_id for DB slice drift check'
+        required: false
+        default: '43'
+        type: string
+      season_id:
+        description: 'StatsBomb season_id for DB slice drift check'
+        required: false
+        default: '106'
+        type: string
+      force_retrain:
+        description: 'Run promotion gate even when drift status is not "drift"'
+        required: false
+        default: false
+        type: boolean
+      candidate_version:
+        description: 'Existing MLflow candidate version to evaluate against @champion'
+        required: false
+        default: ''
+        type: string
+      eval_parquet:
+        description: 'Path to held-out match-grouped eval Parquet file on the runner'
+        required: false
+        default: ''
+        type: string
+      apply_promotion:
+        description: 'Promote candidate to @champion if gate passes (default: dry-run)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xpass-drift-gate
+  cancel-in-progress: false
+
+jobs:
+  drift-and-gate:
+    name: xPass drift check & promotion gate
+    runs-on: [self-hosted, soccer-world-cup]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run xPass feature and calibration drift check
+        id: drift
+        continue-on-error: true
+        run: |
+          drift_rc=0
+          python -m ml.drift_check \
+            --reference-parquet data/raw/xpass-train/passes.parquet \
+            --reference-manifest data/raw/xpass-train/manifest.json \
+            --current-db \
+            --competition-id "${{ inputs.competition_id || '43' }}" \
+            --season-id "${{ inputs.season_id || '106' }}" \
+            --output-json drift-report.json \
+            --output-html drift-report.html || drift_rc=$?
+          if [ "$drift_rc" -ge 2 ] || [ ! -f drift-report.json ]; then
+            exit "${drift_rc:-2}"
+          fi
+          status="$(python -c "import json; print(json.load(open('drift-report.json'))['status'])")"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          report = json.load(open("drift-report.json", encoding="utf-8"))
+          print(f"### xPass Drift Check: **{report['status'].upper()}**")
+          print(f"- Reference: `{report['reference_label']}` ({report['reference_count']:,} passes)")
+          print(f"- Current: `{report['current_label']}` ({report['current_count']:,} passes)")
+          print("")
+          print("| Feature | Kind | PSI | KS D (p) | Status |")
+          print("|---|---|---:|---:|---|")
+          for feat in report.get("features", []):
+              if not feat.get("is_key"):
+                  continue
+              ks = f"{feat['ks_statistic']:.4f} (p={feat['ks_p_value']:.3g})" if feat["ks_statistic"] is not None else "—"
+              print(f"| `{feat['name']}` | {feat['kind']} | {feat['psi']:.4f} | {ks} | {feat['status']} |")
+          print("")
+          PY
+
+      - name: Upload drift reports
+        if: always() && hashFiles('drift-report.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: xpass-drift-report
+          path: |
+            drift-report.json
+            drift-report.html
+          retention-days: 30
+
+      - name: Run champion-challenger promotion gate
+        if: >-
+          (steps.drift.outputs.status == 'drift' || inputs.force_retrain == true) &&
+          inputs.candidate_version != '' &&
+          inputs.eval_parquet != ''
+        run: |
+          args=(
+            --candidate-version "${{ inputs.candidate_version }}"
+            --eval-parquet "${{ inputs.eval_parquet }}"
+            --output-json promotion-gate.json
+            --summary-md "$GITHUB_STEP_SUMMARY"
+            --bootstrap-iters 500
+            --require-bootstrap-ci
+          )
+          if [ "${{ inputs.apply_promotion }}" = "true" ]; then
+            args+=(--apply)
+          else
+            args+=(--dry-run)
+          fi
+          python -m ml.promotion_gate "${args[@]}"
+
+      - name: Upload promotion gate report
+        if: always() && hashFiles('promotion-gate.json') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: xpass-promotion-gate-report
+          path: promotion-gate.json
+          retention-days: 30
