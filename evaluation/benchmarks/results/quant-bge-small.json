@@ -1,0 +1,122 @@
+{
+  "timestamp_utc": "2026-12-31T05:48:39.139113+00:00",
+  "environment": {
+    "platform": "Linux-5.15.167.4-microsoft-standard-WSL2-x86_64-with-glibc2.41",
+    "python": "3.11.18",
+    "cpu_count": 16,
+    "intra_op_num_threads": 4,
+    "warmup": 5,
+    "iterations": 25,
+    "rss_before_load_mib": 563.73
+  },
+  "models": {
+    "fp32_version": "bge-small-en-v1.5-onnx-v1",
+    "int8_version": "bge-small-en-v1.5-onnx-int8-v1"
+  },
+  "artifact_sizes": {
+    "fp32_onnx_bytes": 133079972,
+    "int8_onnx_bytes": 33810909,
+    "fp32_onnx_mib": 126.91,
+    "int8_onnx_mib": 32.24,
+    "fp32_dir_mib": 127.82,
+    "int8_dir_mib": 33.15,
+    "size_ratio": 3.936
+  },
+  "memory_mib": {
+    "fp32_rss_mib": 658.18,
+    "int8_rss_mib": 677.23
+  },
+  "latency": {
+    "fp32": {
+      "1": {
+        "batch_size": 1,
+        "p50_ms": 16.267,
+        "p95_ms": 21.419,
+        "p99_ms": 40.459,
+        "mean_ms": 17.331,
+        "texts_per_sec": 57.7
+      },
+      "8": {
+        "batch_size": 8,
+        "p50_ms": 94.81,
+        "p95_ms": 130.934,
+        "p99_ms": 137.124,
+        "mean_ms": 97.188,
+        "texts_per_sec": 82.31
+      },
+      "32": {
+        "batch_size": 32,
+        "p50_ms": 376.295,
+        "p95_ms": 487.229,
+        "p99_ms": 578.029,
+        "mean_ms": 384.893,
+        "texts_per_sec": 83.14
+      }
+    },
+    "int8": {
+      "1": {
+        "batch_size": 1,
+        "p50_ms": 5.031,
+        "p95_ms": 7.389,
+        "p99_ms": 8.449,
+        "mean_ms": 5.495,
+        "texts_per_sec": 181.99
+      },
+      "8": {
+        "batch_size": 8,
+        "p50_ms": 36.25,
+        "p95_ms": 46.109,
+        "p99_ms": 49.196,
+        "mean_ms": 36.822,
+        "texts_per_sec": 217.26
+      },
+      "32": {
+        "batch_size": 32,
+        "p50_ms": 127.933,
+        "p95_ms": 187.023,
+        "p99_ms": 204.995,
+        "mean_ms": 133.321,
+        "texts_per_sec": 240.02
+      }
+    }
+  },
+  "embedding_parity": {
+    "samples": 34,
+    "cosine_mean": 0.977859,
+    "cosine_p5": 0.972585,
+    "cosine_min": 0.970559,
+    "max_abs_diff": 0.048212,
+    "mean_abs_diff": 0.008513
+  },
+  "retrieval_delta": null,
+  "go_no_go": {
+    "eligible_for_default": false,
+    "retrieval_evaluated": false,
+    "checks": {
+      "size_ratio": {
+        "value": 3.936,
+        "threshold": ">= 2.5",
+        "passed": true
+      },
+      "p95_speedup": {
+        "value": 2.899,
+        "threshold": ">= 1.3",
+        "passed": true
+      },
+      "cosine_mean": {
+        "value": 0.977859,
+        "threshold": ">= 0.99",
+        "passed": false
+      },
+      "cosine_p5": {
+        "value": 0.972585,
+        "threshold": ">= 0.975",
+        "passed": false
+      }
+    },
+    "failing_checks": [
+      "cosine_mean",
+      "cosine_p5"
+    ]
+  }
+}

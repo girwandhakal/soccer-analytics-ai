@@ -1,0 +1,51 @@
+{
+  "label": "search-cold",
+  "target": "search",
+  "target_url": "http://127.0.0.1:8000/api/v1/sequences/search",
+  "cache_mode": "cold",
+  "profile": "steady",
+  "vus": 4,
+  "duration": "15s",
+  "runner": "docker:grafana/k6:0.57.0",
+  "timestamp_utc": "2026-12-31T05:47:22.073282+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.18",
+    "cpu_count": 16
+  },
+  "exit_code": 0,
+  "metrics": {
+    "p50_ms": 178.735,
+    "p95_ms": 271.776,
+    "p99_ms": 367.636,
+    "avg_ms": 190.468,
+    "max_ms": 462.22,
+    "rps": 20.67,
+    "total_requests": 313,
+    "error_rate": 0.0,
+    "checks_pass_rate": 1.0
+  },
+  "resources": {
+    "aisoccer-postgres-1": {
+      "cpu_pct_mean": 56.56,
+      "cpu_pct_peak": 93.18,
+      "mem_mib_mean": 91.24,
+      "mem_mib_peak": 93.56,
+      "samples": 6
+    },
+    "aisoccer-tactical-encoder-1": {
+      "cpu_pct_mean": 353.65,
+      "cpu_pct_peak": 429.48,
+      "mem_mib_mean": 676.97,
+      "mem_mib_peak": 677.1,
+      "samples": 6
+    },
+    "aisoccer-valkey-1": {
+      "cpu_pct_mean": 3.19,
+      "cpu_pct_peak": 3.98,
+      "mem_mib_mean": 52.37,
+      "mem_mib_peak": 60.2,
+      "samples": 6
+    }
+  }
+}

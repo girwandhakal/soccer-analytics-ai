@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-12-30 23:50-06:00 — Load testing and FP32 vs. dynamic INT8 ONNX benchmark (Closes #57)
+
+### What changed
+- **Load-test harness (`evaluation/benchmarks/load/`):** Added `k6` scenarios for `xpass-scorer` (`@champion` vs `@challenger`), `tactical-encoder` (dynamic batching `batch=1` vs `encode_batch` `8`/`32`), FastAPI `POST /api/v1/xpass/predict` gateway overhead, and tactical search cold vs warm Valkey cache runs, orchestrated by `run_load_bench.py` with Docker fallback (`grafana/k6:0.57.0`), `docker stats` CPU/RAM polling, and JSON + Markdown summaries.
+- **Additive INT8 ONNX quantization (`services/tactical_encoder/export_onnx.py`, `service.py`):** Added `INT8_MODEL_VERSION = "bge-small-en-v1.5-onnx-int8-v1"`, `SUPPORTED_MODEL_VERSIONS`, `verify_manifest()`, `quantize_model()`, and opt-in allowlist loading via `TACTICAL_EMBED_MODEL_VERSION` while keeping FP32 `bge-small-en-v1.5-onnx-v1` as default.
+- **Quantization benchmark & tests (`evaluation/benchmarks/quantize_bench.py`, `tests/test_quantize_bench.py`):** Benchmarked FP32 vs dynamic INT8 across artifact size, RSS, latency (`p50`/`p95`/`p99`), throughput, L2-normalized embedding parity, and automated go/no-go thresholds.
+- **Verified results & docs (`evaluation/benchmarks/BENCHMARK_REPORT.md`, `evaluation/benchmarks/results/`, `README.md`):** Checked in reproducible Part 1 and Part 2 benchmark summaries and linked them from `README.md`.
+
+### Why
+- Provides reproducible latency, throughput, memory, cache-speedup, and quantization-parity baselines before promoting INT8 or tuning dynamic batching deadlines.
+
+### Key design choices
+- Kept `bge-small-en-v1.5-onnx-v1` (FP32) as default after naive dynamic INT8 failed the cosine-parity gate (`0.9779 < 0.990` mean, `0.9726 < 0.975` p5) despite `3.94x` smaller size and `2.90x` p95 speedup.
+- Stored benchmark reports and compact summaries under `evaluation/benchmarks/` (leaving `docs/` unused and raw traces/ONNX artifacts gitignored).
+- Preserved existing serving contracts, `ci.yml`, `eval-gate.yml`, and database schemas.
+
 ## 2026-12-30 23:47-06:00 — Text-to-SQL analyst eval gate and opt-in tracing (Closes #58)
 
 ### What changed

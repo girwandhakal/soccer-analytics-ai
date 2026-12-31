@@ -8,4 +8,9 @@
 __pycache__/
 *.py[cod]
 
+# Heavy raw benchmark artifacts (compact JSON/Markdown summaries stay tracked)
+evaluation/benchmarks/results/*.csv
+evaluation/benchmarks/results/*.ndjson
+evaluation/benchmarks/artifacts/
+
 AGENTS.md

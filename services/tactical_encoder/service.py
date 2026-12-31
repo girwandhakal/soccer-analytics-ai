@@ -34,16 +34,27 @@ def normalize_embeddings(vectors: np.ndarray) -> np.ndarray:
     return vectors / np.linalg.norm(vectors, axis=1, keepdims=True)
 
 
+def configured_model_version() -> str:
+    version = os.environ.get("TACTICAL_EMBED_MODEL_VERSION", model.MODEL_VERSION)
+    if version not in model.SUPPORTED_MODEL_VERSIONS:
+        raise ValueError(
+            f"Configured encoder version {version!r} is not in {model.SUPPORTED_MODEL_VERSIONS}"
+        )
+    return version
+
+
 class OnnxEncoder:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, expected_version: str | None = None):
         import onnxruntime as ort
         from transformers import AutoTokenizer
 
         manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+        manifest_version = manifest.get("model_version")
         if (
             manifest["model_name"] != model.MODEL_NAME
             or manifest["model_revision"] != model.MODEL_REVISION
-            or manifest["model_version"] != model.MODEL_VERSION
+            or manifest_version not in model.SUPPORTED_MODEL_VERSIONS
+            or (expected_version is not None and manifest_version != expected_version)
             or manifest["dimension"] != model.DIMENSION
             or "model.onnx" not in manifest["sha256"]
         ):
@@ -52,7 +63,7 @@ class OnnxEncoder:
             if model.sha256(directory / filename) != digest:
                 raise ValueError(f"Encoder artifact checksum mismatch: {filename}")
 
-        self.version = manifest["model_version"]
+        self.version = manifest_version
         self.tokenizer = AutoTokenizer.from_pretrained(directory, local_files_only=True)
         options = ort.SessionOptions()
         options.intra_op_num_threads = 4
@@ -95,7 +106,7 @@ class JsonProbes(BaseHTTPMiddleware):
         if request.method == "GET" and request.url.path == "/readyz":
             # Preserve BentoML's readiness status and expose the encoder version to clients.
             if response.status_code == 200:
-                return JSONResponse({"status": "ready", "model_version": model.MODEL_VERSION})
+                return JSONResponse({"status": "ready", "model_version": configured_model_version()})
             return JSONResponse({"status": "warming_up"}, status_code=response.status_code)
         return response
 
@@ -104,7 +115,8 @@ class JsonProbes(BaseHTTPMiddleware):
 class EncoderModel:
     def __init__(self):
         directory = Path(os.environ.get("TACTICAL_MODEL_DIR", model.DEFAULT_MODEL_DIR))
-        self.encoder = OnnxEncoder(directory)
+        expected = configured_model_version()
+        self.encoder = OnnxEncoder(directory, expected_version=expected)
         warmup = self.encoder.encode(["tactical encoder warmup"])
         if warmup.shape != (1, model.DIMENSION) or not np.isfinite(warmup).all():
             raise ValueError("Encoder warmup returned invalid embeddings")
@@ -132,13 +144,11 @@ class TacticalEncoder:
     encoder = bentoml.depends(EncoderModel)
 
     def __init__(self):
-        expected = os.environ.get("TACTICAL_EMBED_MODEL_VERSION", model.MODEL_VERSION)
-        if expected != model.MODEL_VERSION:
-            raise ValueError(f"Configured encoder version {expected!r} does not match {model.MODEL_VERSION}")
+        self.model_version = configured_model_version()
 
     async def __is_ready__(self) -> bool:
         try:
-            return await self.encoder.to_async.version() == model.MODEL_VERSION
+            return await self.encoder.to_async.version() == self.model_version
         except (bentoml.exceptions.BentoMLException, ClientError, OSError):
             return False
 
@@ -159,7 +169,11 @@ class TacticalEncoder:
         vectors = np.asarray(embeddings, dtype=np.float32)
         if normalize:
             vectors = normalize_embeddings(vectors)
-        return EmbedResponse(embeddings=vectors.tolist(), elapsed_ms=(perf_counter() - started) * 1000)
+        return EmbedResponse(
+            embeddings=vectors.tolist(),
+            model_version=self.model_version,
+            elapsed_ms=(perf_counter() - started) * 1000,
+        )
 
 
 TacticalEncoder.add_asgi_middleware(JsonProbes)

@@ -1,0 +1,37 @@
+{
+  "label": "encoder-batch32",
+  "target": "encoder",
+  "target_url": "http://127.0.0.1:3001/v1/embed",
+  "cache_mode": "na",
+  "profile": "steady",
+  "vus": 1,
+  "duration": "15s",
+  "runner": "docker:grafana/k6:0.57.0",
+  "timestamp_utc": "2026-12-31T05:46:58.656956+00:00",
+  "environment": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.13.18",
+    "cpu_count": 16
+  },
+  "exit_code": 0,
+  "metrics": {
+    "p50_ms": 252.893,
+    "p95_ms": 332.989,
+    "p99_ms": 378.016,
+    "avg_ms": 264.085,
+    "max_ms": 402.911,
+    "rps": 3.7,
+    "total_requests": 56,
+    "error_rate": 0.0,
+    "checks_pass_rate": 1.0
+  },
+  "resources": {
+    "aisoccer-tactical-encoder-1": {
+      "cpu_pct_mean": 343.02,
+      "cpu_pct_peak": 420.38,
+      "mem_mib_mean": 678.26,
+      "mem_mib_peak": 686.5,
+      "samples": 8
+    }
+  }
+}
