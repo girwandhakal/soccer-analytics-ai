@@ -1,8 +1,8 @@
 """LangGraph workflow for the Phase 2 conversational SQL analyst."""
 
-from contextlib import nullcontext
 import json
 import re
+from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
@@ -16,6 +16,16 @@ from pydantic import BaseModel, Field
 from backend.agents.cost import TokenCostTracker, estimate_cost_usd
 from backend.agents.comparison import run_comparison_tool
 from backend.agents.state import AnalystState, TurnPlan, tactical_context
+from backend.agents.tracing import (
+    classify_sql_error,
+    record_llm_cost,
+    record_sql_outcome,
+    record_sql_repair,
+    record_tool_invocation,
+    record_turn_metrics,
+    sanitize_user_text,
+    trace_span,
+)
 from backend.api.schemas import ChartSpec, DatasetSpec, SequenceFilters, VisualPlan
 from backend.api.visuals import (
     ChartValidationError,
@@ -38,6 +48,7 @@ from data.ingestion.db import resolve_dsn, resolve_env
 
 
 MAX_REPAIR_ATTEMPTS = 2
+PROMPT_SCHEMA_VERSION = "v1.0.0"
 
 PIE_CHART_REQUEST = re.compile(r"\bpie[\s-]+chart\b", re.IGNORECASE)
 VISUAL_FORMAT_REQUEST = re.compile(r"\b(?:chart|graph|plot|table|visuali[sz]e)\b", re.IGNORECASE)
@@ -126,10 +137,29 @@ def _invoke_tracked(
     prompt: str,
     model_name: str,
     state: AnalystState,
+    *,
+    span_name: str = "llm_call",
 ) -> tuple[Any, dict[str, Any]]:
     tracker = TokenCostTracker(model_name=model_name)
-    result = runnable.invoke(prompt, config={"callbacks": [tracker]})
-    return result, _accumulate_usage(tracker, model_name, state)
+    with trace_span(
+        span_name,
+        as_type="generation",
+        metadata={"model_name": model_name, "prompt_version": PROMPT_SCHEMA_VERSION},
+    ) as span:
+        result = runnable.invoke(prompt, config={"callbacks": [tracker]})
+        usage = _accumulate_usage(tracker, model_name, state)
+        step = usage["last_step_usage"]
+        record_llm_cost(model_name, float(step.get("estimated_cost_usd", 0.0)))
+        span.update(
+            metadata={
+                "input_tokens": step["input_tokens"],
+                "cached_tokens": step["cached_tokens"],
+                "output_tokens": step["output_tokens"],
+                "reasoning_tokens": step["reasoning_tokens"],
+                "estimated_cost_usd": step["estimated_cost_usd"],
+            }
+        )
+    return result, usage
 
 
 def _stream_tracked(
@@ -137,22 +167,41 @@ def _stream_tracked(
     prompt: str,
     model_name: str,
     state: AnalystState,
+    *,
+    span_name: str = "llm_stream",
 ) -> tuple[str, dict[str, Any]]:
     tracker = TokenCostTracker(model_name=model_name)
     chunks: list[str] = []
-    if hasattr(llm, "stream"):
-        for chunk in llm.stream(prompt, config={"callbacks": [tracker]}):
-            delta = _extract_text(getattr(chunk, "content", chunk))
-            if delta:
-                chunks.append(delta)
-                _emit({"type": "text_delta", "delta": delta})
-        full_text = "".join(chunks).strip()
-    else:
-        response = llm.invoke(prompt, config={"callbacks": [tracker]})
-        full_text = _extract_text(getattr(response, "content", response)).strip()
-        if full_text:
-            _emit({"type": "text_delta", "delta": full_text})
-    return full_text, _accumulate_usage(tracker, model_name, state)
+    with trace_span(
+        span_name,
+        as_type="generation",
+        metadata={"model_name": model_name, "prompt_version": PROMPT_SCHEMA_VERSION},
+    ) as span:
+        if hasattr(llm, "stream"):
+            for chunk in llm.stream(prompt, config={"callbacks": [tracker]}):
+                delta = _extract_text(getattr(chunk, "content", chunk))
+                if delta:
+                    chunks.append(delta)
+                    _emit({"type": "text_delta", "delta": delta})
+            full_text = "".join(chunks).strip()
+        else:
+            response = llm.invoke(prompt, config={"callbacks": [tracker]})
+            full_text = _extract_text(getattr(response, "content", response)).strip()
+            if full_text:
+                _emit({"type": "text_delta", "delta": full_text})
+        usage = _accumulate_usage(tracker, model_name, state)
+        step = usage["last_step_usage"]
+        record_llm_cost(model_name, float(step.get("estimated_cost_usd", 0.0)))
+        span.update(
+            metadata={
+                "input_tokens": step["input_tokens"],
+                "cached_tokens": step["cached_tokens"],
+                "output_tokens": step["output_tokens"],
+                "reasoning_tokens": step["reasoning_tokens"],
+                "estimated_cost_usd": step["estimated_cost_usd"],
+            }
+        )
+    return full_text, usage
 
 
 def _load_session(state: AnalystState, dsn: str | None) -> dict[str, Any]:
@@ -268,7 +317,20 @@ def _plan_and_resolve(
         f"Prior effective filters: {json.dumps(state.get('effective_filters', {}))}\n\n"
         f"Current user message: {state['user_message']}"
     )
-    plan, usage_updates = _invoke_tracked(planner, prompt, _resolve_model_name(llm), state)
+    with trace_span(
+        "plan_and_resolve",
+        metadata={
+            "turn_id": state.get("turn_id"),
+            "conversation_id": state.get("conversation_id"),
+            "user_message": sanitize_user_text(state.get("user_message")),
+        },
+    ) as plan_span:
+        plan, usage_updates = _invoke_tracked(
+            planner, prompt, _resolve_model_name(llm), state, span_name="llm_plan_and_resolve"
+        )
+        plan_span.update(
+            metadata={"planned_intent": plan.intent, "stage_filter": plan.stage_filter}
+        )
 
     filters = dict(state.get("effective_filters") or {"stage": "all"})
     if plan.stage_filter != "keep":
@@ -456,7 +518,14 @@ def _generate_sql(state: AnalystState, llm: Any) -> dict[str, Any]:
         f"{repair_note}\n"
         f"User Question: {state['user_message']}"
     )
-    candidate, usage_updates = _invoke_tracked(sql_llm, prompt, _resolve_model_name(llm), state)
+    with trace_span(
+        "generate_sql",
+        metadata={"repair_attempt": attempt, "retrying": retrying},
+    ) as gen_span:
+        candidate, usage_updates = _invoke_tracked(
+            sql_llm, prompt, _resolve_model_name(llm), state, span_name="llm_generate_sql"
+        )
+        gen_span.update(metadata={"prompt_version": PROMPT_SCHEMA_VERSION})
     steps = _append_step(
         state,
         f"retry_query_{attempt}" if retrying else "generate_sql",
@@ -498,67 +567,88 @@ def _execute_sql(state: AnalystState, dsn: str | None) -> dict[str, Any]:
             "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
         }
     )
-    try:
-        result = execute_readonly_sql(sql_text, dsn=dsn)
-        detail = f"Returned {result.row_count} row(s)" + (
-            " (truncated at 100)" if result.truncated else ""
-        )
-        steps = _append_step(state, step, label, detail)
-        _emit(
-            {
-                "type": "tool_result",
-                "toolCallId": tool_call_id,
-                "toolName": "sql_query",
-                "args": {
-                    "sql": result.sql,
-                    "rowCount": result.row_count,
+    with trace_span("execute_sql", metadata={"repair_attempt": attempt}) as exec_span:
+        try:
+            result = execute_readonly_sql(sql_text, dsn=dsn)
+            exec_span.update(
+                metadata={
+                    "validation_outcome": "ok",
+                    "row_count": result.row_count,
                     "truncated": result.truncated,
-                },
-                "result": {"rowCount": result.row_count, "truncated": result.truncated},
-                "isError": False,
+                }
+            )
+            record_sql_outcome("ok", "none")
+            detail = f"Returned {result.row_count} row(s)" + (
+                " (truncated at 100)" if result.truncated else ""
+            )
+            steps = _append_step(state, step, label, detail)
+            _emit(
+                {
+                    "type": "tool_result",
+                    "toolCallId": tool_call_id,
+                    "toolName": "sql_query",
+                    "args": {
+                        "sql": result.sql,
+                        "rowCount": result.row_count,
+                        "truncated": result.truncated,
+                    },
+                    "result": {"rowCount": result.row_count, "truncated": result.truncated},
+                    "isError": False,
+                }
+            )
+            _emit(
+                {
+                    "type": "stage_done",
+                    "stage": stage,
+                    "label": label,
+                    "detail": detail,
+                }
+            )
+            return {
+                "generated_sql": result.sql,
+                "query_columns": result.columns,
+                "query_rows": result.rows,
+                "query_truncated": result.truncated,
+                "sql_error": None,
+                "reasoning_steps": steps,
             }
-        )
-        _emit(
-            {
-                "type": "stage_done",
-                "stage": stage,
-                "label": label,
-                "detail": detail,
+        except (SQLValidationError, psycopg.Error) as exc:
+            error_category = classify_sql_error(str(exc))
+            exec_span.update(
+                metadata={
+                    "validation_outcome": "rejected" if isinstance(exc, SQLValidationError) else "error",
+                    "error_category": error_category,
+                }
+            )
+            record_sql_outcome(
+                "rejected" if isinstance(exc, SQLValidationError) else "error",
+                error_category,
+            )
+            record_sql_repair()
+            steps = _append_step(state, step, label, str(exc))
+            _emit(
+                {
+                    "type": "tool_result",
+                    "toolCallId": tool_call_id,
+                    "toolName": "sql_query",
+                    "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
+                    "result": {"error": str(exc)},
+                    "isError": True,
+                }
+            )
+            _emit(
+                {
+                    "type": "stage_done",
+                    "stage": stage,
+                    "label": label,
+                    "detail": str(exc),
+                }
+            )
+            return {
+                "sql_error": str(exc),
+                "repair_attempts": attempt + 1,
+                "reasoning_steps": steps,
             }
-        )
-        return {
-            "generated_sql": result.sql,
-            "query_columns": result.columns,
-            "query_rows": result.rows,
-            "query_truncated": result.truncated,
-            "sql_error": None,
-            "reasoning_steps": steps,
-        }
-    except (SQLValidationError, psycopg.Error) as exc:
-        steps = _append_step(state, step, label, str(exc))
-        _emit(
-            {
-                "type": "tool_result",
-                "toolCallId": tool_call_id,
-                "toolName": "sql_query",
-                "args": {"sql": sql_text, "rowCount": 0, "truncated": False},
-                "result": {"error": str(exc)},
-                "isError": True,
-            }
-        )
-        _emit(
-            {
-                "type": "stage_done",
-                "stage": stage,
-                "label": label,
-                "detail": str(exc),
-            }
-        )
-        return {
-            "sql_error": str(exc),
-            "repair_attempts": attempt + 1,
-            "reasoning_steps": steps,
-        }
 
 
 def _handle_failure(state: AnalystState) -> dict[str, Any]:
@@ -702,11 +792,7 @@ def _goal_ordinal(hint: str) -> int | None:
 
 
 def _tactical_span():
-    try:
-        from langfuse import get_client
-    except ImportError:
-        return nullcontext()
-    return get_client().start_as_current_observation(name="run_tactical_search", as_type="span")
+    return trace_span("run_tactical_search", as_type="span")
 
 
 def _run_tactical_search(state: AnalystState, dsn: str | None) -> dict[str, Any]:
@@ -891,25 +977,38 @@ def _plan_visuals_with_retry(
         f"Dataset Summaries: {json.dumps(summaries)}\n"
     )
 
-    usage_updates: dict[str, Any] = {}
-    last_err: str | None = None
-    for attempt in range(2):
-        prompt = (
-            base_prompt
-            if last_err is None
-            else f"{base_prompt}\nPrevious VisualPlan failed validation: {last_err}\nFix the column keys and try again."
-        )
-        try:
-            plan, usage_updates = _invoke_tracked(planner, prompt, _resolve_model_name(llm), state)
-            validated = validate_charts_against_datasets(list(plan.charts), datasets)
-            # Enforce clean figure titles with no footnotes regardless of LLM output.
-            cleaned = [ch.model_copy(update={"subtitle": None}) for ch in validated]
-            return cleaned or (fallback_charts if explicit_format else []), usage_updates
-        except ChartValidationError as exc:
-            last_err = str(exc)
-        except (AssertionError, AttributeError, NotImplementedError, ValueError):
-            return fallback_charts, usage_updates
-    return fallback_charts, usage_updates
+    with trace_span(
+        "validate_charts",
+        metadata={"dataset_count": len(datasets), "fallback_count": len(fallback_charts)},
+    ) as chart_span:
+        usage_updates: dict[str, Any] = {}
+        last_err: str | None = None
+        for attempt in range(2):
+            prompt = (
+                base_prompt
+                if last_err is None
+                else f"{base_prompt}\nPrevious VisualPlan failed validation: {last_err}\nFix the column keys and try again."
+            )
+            try:
+                plan, usage_updates = _invoke_tracked(
+                    planner,
+                    prompt,
+                    _resolve_model_name(llm),
+                    state,
+                    span_name="llm_plan_visuals",
+                )
+                validated = validate_charts_against_datasets(list(plan.charts), datasets)
+                # Enforce clean figure titles with no footnotes regardless of LLM output.
+                cleaned = [ch.model_copy(update={"subtitle": None}) for ch in validated]
+                chart_span.update(metadata={"retry_count": attempt, "chart_count": len(cleaned)})
+                return cleaned or (fallback_charts if explicit_format else []), usage_updates
+            except ChartValidationError as exc:
+                last_err = str(exc)
+                chart_span.update(metadata={"retry_count": attempt + 1, "validation_error": last_err})
+            except (AssertionError, AttributeError, NotImplementedError, ValueError) as exc:
+                chart_span.update(metadata={"retry_count": attempt, "validation_error": type(exc).__name__})
+                return fallback_charts, usage_updates
+        return fallback_charts, usage_updates
 
 
 def _synthesize_answer(state: AnalystState, llm: Any) -> dict[str, Any]:
@@ -1103,6 +1202,83 @@ def _route_after_execute(state: AnalystState) -> str:
     return "handle_failure"
 
 
+class _TracedGraph:
+    """Wrap a compiled LangGraph to open a fail-open root span per turn."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    def _turn_meta(self, state: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "turn_id": state.get("turn_id"),
+            "conversation_id": state.get("conversation_id"),
+            "user_message": sanitize_user_text(state.get("user_message")),
+        }
+
+    def _finalize(self, span: Any, result: Any, started: float) -> None:
+        elapsed_s = perf_counter() - started
+        if isinstance(result, dict):
+            intent = str(result.get("intent") or "unknown")
+            status = str(result.get("status") or "unknown")
+            span.update(
+                metadata={
+                    "intent": intent,
+                    "status": status,
+                    "effective_filters": result.get("effective_filters") or {},
+                    "repair_attempts": int(result.get("repair_attempts", 0)),
+                    "estimated_cost_usd": float(result.get("estimated_cost_usd", 0.0)),
+                }
+            )
+            record_turn_metrics(intent, status, elapsed_s)
+
+    def invoke(self, input_state: dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        started = perf_counter()
+        with trace_span("analyst_turn", metadata=self._turn_meta(input_state)) as span:
+            result = self._inner.invoke(input_state, *args, **kwargs)
+            self._finalize(span, result, started)
+            return result
+
+    def stream(self, input_state: dict[str, Any], *args: Any, **kwargs: Any):
+        started = perf_counter()
+        with trace_span("analyst_turn", metadata=self._turn_meta(input_state)) as span:
+            last_values: dict[str, Any] | None = None
+            for chunk in self._inner.stream(input_state, *args, **kwargs):
+                if isinstance(chunk, dict):
+                    last_values = chunk
+                elif isinstance(chunk, tuple) and len(chunk) == 2 and chunk[0] == "values" and isinstance(chunk[1], dict):
+                    last_values = chunk[1]
+                yield chunk
+            if last_values is not None:
+                self._finalize(span, last_values, started)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+def _traced_spatial(state: AnalystState, dsn: str | None) -> dict[str, Any]:
+    with trace_span("run_spatial_tools", metadata={"tools": list(state.get("spatial_tools") or [])}) as span:
+        out = _run_spatial_tools(state, dsn)
+        chart_count = len(out.get("tool_charts") or [])
+        span.update(metadata={"chart_count": chart_count})
+        record_tool_invocation("spatial", "ok" if chart_count else "empty")
+        return out
+
+
+def _traced_comparison(state: AnalystState, dsn: str | None) -> dict[str, Any]:
+    with trace_span("run_comparison") as span:
+        out = run_comparison_tool(state, dsn)
+        status = str(out.get("status") or "ok")
+        span.update(metadata={"status": status})
+        record_tool_invocation("comparison", status)
+        return out
+
+
+def _traced_tactical(state: AnalystState, dsn: str | None) -> dict[str, Any]:
+    out = _run_tactical_search(state, dsn)
+    record_tool_invocation("search_sequences", str(out.get("status") or "ok"))
+    return out
+
+
 def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     """Compile and return the LangGraph conversational SQL analyst."""
     model = llm if llm is not None else create_default_llm()
@@ -1110,9 +1286,9 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     graph = StateGraph(AnalystState)
     graph.add_node("load_session", lambda s: _load_session(s, dsn))
     graph.add_node("plan_and_resolve", lambda s: _plan_and_resolve(s, model, dsn))
-    graph.add_node("run_tactical_search", lambda s: _run_tactical_search(s, dsn))
-    graph.add_node("run_spatial_tools", lambda s: _run_spatial_tools(s, dsn))
-    graph.add_node("run_comparison", lambda s: run_comparison_tool(s, dsn))
+    graph.add_node("run_tactical_search", lambda s: _traced_tactical(s, dsn))
+    graph.add_node("run_spatial_tools", lambda s: _traced_spatial(s, dsn))
+    graph.add_node("run_comparison", lambda s: _traced_comparison(s, dsn))
     graph.add_node("generate_sql", lambda s: _generate_sql(s, model))
     graph.add_node("execute_sql", lambda s: _execute_sql(s, dsn))
     graph.add_node("handle_failure", _handle_failure)
@@ -1156,4 +1332,4 @@ def build_analyst_graph(llm: Any | None = None, dsn: str | None = None) -> Any:
     graph.add_edge("synthesize_answer", "save_turn")
     graph.add_edge("handle_failure", "save_turn")
     graph.add_edge("save_turn", END)
-    return graph.compile()
+    return _TracedGraph(graph.compile())

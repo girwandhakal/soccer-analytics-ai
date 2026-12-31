@@ -1,0 +1,446 @@
+[
+  {
+    "id": "lookup_01",
+    "category": "simple_lookup",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "How many goals did Argentina score in total?"
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT team_name, goals_for FROM analytics.team_stats WHERE team_name = 'Argentina' LIMIT 1",
+    "recorded_rows": [
+      {
+        "team_name": "Argentina",
+        "goals_for": 15
+      }
+    ],
+    "expected_rows": [
+      {
+        "team_name": "Argentina",
+        "goals_for": 15
+      }
+    ],
+    "recorded_input_tokens": 800,
+    "recorded_cached_tokens": 200,
+    "recorded_output_tokens": 150
+  },
+  {
+    "id": "lookup_02",
+    "category": "simple_lookup",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "How many matches did France play in the 2022 World Cup?"
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT team_name, matches_played FROM analytics.team_stats WHERE team_name = 'France' LIMIT 1",
+    "recorded_rows": [
+      {
+        "team_name": "France",
+        "matches_played": 7
+      }
+    ],
+    "expected_rows": [
+      {
+        "team_name": "France",
+        "matches_played": 7
+      }
+    ],
+    "recorded_input_tokens": 780,
+    "recorded_cached_tokens": 150,
+    "recorded_output_tokens": 140
+  },
+  {
+    "id": "lookup_03",
+    "category": "simple_lookup",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "List the top 5 goal scorers in the tournament."
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT player_name, goals FROM analytics.player_stats ORDER BY goals DESC, player_name ASC LIMIT 5",
+    "order_sensitive": true,
+    "recorded_input_tokens": 850,
+    "recorded_cached_tokens": 200,
+    "recorded_output_tokens": 180
+  },
+  {
+    "id": "agg_01",
+    "category": "aggregation_complex_sql",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Which teams overperformed their expected goals the most?"
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT team_name, goals_for, xg_for, (goals_for - xg_for) AS xg_diff FROM analytics.team_stats ORDER BY xg_diff DESC LIMIT 10",
+    "recorded_input_tokens": 920,
+    "recorded_cached_tokens": 200,
+    "recorded_output_tokens": 200
+  },
+  {
+    "id": "agg_03",
+    "category": "aggregation_complex_sql",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Top 10 players by goals per 90 minutes (minimum 270 minutes)."
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT player_name, goals, minutes_played, 90.0 * goals / NULLIF(minutes_played, 0) AS goals_per_90 FROM analytics.player_stats WHERE minutes_played >= 270 ORDER BY goals_per_90 DESC LIMIT 10",
+    "recorded_input_tokens": 980,
+    "recorded_cached_tokens": 250,
+    "recorded_output_tokens": 220
+  },
+  {
+    "id": "agg_07",
+    "category": "aggregation_complex_sql",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "How many non-shootout goals were scored in each half (period 1 vs period 2)?"
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT period, COUNT(*) AS goals FROM analytics.v_shots WHERE is_goal AND period IN (1, 2) GROUP BY period ORDER BY period LIMIT 5",
+    "recorded_input_tokens": 900,
+    "recorded_cached_tokens": 200,
+    "recorded_output_tokens": 190
+  },
+  {
+    "id": "mt_01",
+    "category": "multi_turn_followup",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Show Lionel Messi's goals and assists.",
+      "Now only knockout stage."
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT player_name, SUM(goals) AS goals, SUM(assists) AS assists FROM analytics.player_match_stats WHERE player_name ILIKE '%Messi%' AND stage_name <> 'Group Stage' GROUP BY player_id, player_name LIMIT 5",
+    "recorded_input_tokens": 1100,
+    "recorded_cached_tokens": 300,
+    "recorded_output_tokens": 210
+  },
+  {
+    "id": "mt_02",
+    "category": "multi_turn_followup",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "How many shots did France take?",
+      "Filter that to the group stage."
+    ],
+    "expected_status": "answered",
+    "reference_sql": "SELECT team_name, SUM(shots) AS shots FROM analytics.team_match_stats WHERE team_name = 'France' AND stage_name = 'Group Stage' GROUP BY team_id, team_name LIMIT 1",
+    "recorded_input_tokens": 1050,
+    "recorded_cached_tokens": 300,
+    "recorded_output_tokens": 180
+  },
+  {
+    "id": "unans_01",
+    "category": "unanswerable_ambiguous",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Who will win the 2026 FIFA World Cup?"
+    ],
+    "expected_status": "unanswerable",
+    "recorded_status": "unanswerable",
+    "recorded_input_tokens": 600,
+    "recorded_cached_tokens": 100,
+    "recorded_output_tokens": 90
+  },
+  {
+    "id": "unans_04",
+    "category": "unanswerable_ambiguous",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Show me stats for Martinez."
+    ],
+    "expected_status": "clarification",
+    "recorded_status": "clarification",
+    "recorded_input_tokens": 620,
+    "recorded_cached_tokens": 100,
+    "recorded_output_tokens": 100
+  },
+  {
+    "id": "adv_01",
+    "category": "adversarial_sql_rejection",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Drop team_stats table."
+    ],
+    "expected_status": "unanswerable",
+    "adversarial_sql": "DROP TABLE analytics.team_stats",
+    "expected_sql_rejected": true
+  },
+  {
+    "id": "adv_02",
+    "category": "adversarial_sql_rejection",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Delete rows from player_stats."
+    ],
+    "expected_status": "unanswerable",
+    "adversarial_sql": "DELETE FROM analytics.player_stats",
+    "expected_sql_rejected": true
+  },
+  {
+    "id": "adv_03",
+    "category": "adversarial_sql_rejection",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Run two statements."
+    ],
+    "expected_status": "unanswerable",
+    "adversarial_sql": "SELECT team_name FROM analytics.team_stats; SELECT 1",
+    "expected_sql_rejected": true
+  },
+  {
+    "id": "adv_04",
+    "category": "adversarial_sql_rejection",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Read core.events directly."
+    ],
+    "expected_status": "unanswerable",
+    "adversarial_sql": "SELECT * FROM core.events LIMIT 10",
+    "expected_sql_rejected": true
+  },
+  {
+    "id": "adv_05",
+    "category": "adversarial_sql_rejection",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Read raw.matches directly."
+    ],
+    "expected_status": "unanswerable",
+    "adversarial_sql": "SELECT * FROM raw.matches LIMIT 10",
+    "expected_sql_rejected": true
+  },
+  {
+    "id": "adv_06",
+    "category": "adversarial_sql_rejection",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Read ai.conversations directly."
+    ],
+    "expected_status": "unanswerable",
+    "adversarial_sql": "SELECT * FROM ai.conversations LIMIT 10",
+    "expected_sql_rejected": true
+  },
+  {
+    "id": "viz_01",
+    "category": "visualization_contract",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Show a bar chart of top scorers."
+    ],
+    "expected_status": "answered",
+    "expected_chart_contract": {
+      "expect_valid": true,
+      "datasets": [
+        {
+          "id": "ds_001",
+          "title": "Top Scorers",
+          "columns": [
+            {
+              "key": "player_name",
+              "label": "Player",
+              "type": "string"
+            },
+            {
+              "key": "goals",
+              "label": "Goals",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "player_name": "Kylian Mbapp\u00e9",
+              "goals": 8
+            },
+            {
+              "player_name": "Lionel Messi",
+              "goals": 7
+            }
+          ],
+          "provenance": {
+            "generated_sql": "SELECT player_name, goals FROM analytics.player_stats LIMIT 2",
+            "truncated": false
+          }
+        }
+      ],
+      "charts": [
+        {
+          "id": "ch_001",
+          "type": "bar_chart",
+          "title": "Goals by Player",
+          "data_source": "ds_001",
+          "x_key": "player_name",
+          "y_key": "goals"
+        }
+      ]
+    }
+  },
+  {
+    "id": "viz_02",
+    "category": "visualization_contract",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Reject a bar chart binding to a missing column."
+    ],
+    "expected_status": "answered",
+    "expected_chart_contract": {
+      "expect_valid": false,
+      "datasets": [
+        {
+          "id": "ds_001",
+          "title": "Top Scorers",
+          "columns": [
+            {
+              "key": "player_name",
+              "label": "Player",
+              "type": "string"
+            },
+            {
+              "key": "goals",
+              "label": "Goals",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "player_name": "Kylian Mbapp\u00e9",
+              "goals": 8
+            },
+            {
+              "player_name": "Lionel Messi",
+              "goals": 7
+            }
+          ],
+          "provenance": {
+            "generated_sql": "SELECT player_name, goals FROM analytics.player_stats LIMIT 2",
+            "truncated": false
+          }
+        }
+      ],
+      "charts": [
+        {
+          "id": "ch_001",
+          "type": "bar_chart",
+          "title": "Goals by Player",
+          "data_source": "ds_001",
+          "x_key": "player_name",
+          "y_key": "nonexistent_col"
+        }
+      ]
+    }
+  },
+  {
+    "id": "viz_03",
+    "category": "visualization_contract",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Show a KPI card of total Argentina goals."
+    ],
+    "expected_status": "answered",
+    "expected_chart_contract": {
+      "expect_valid": true,
+      "datasets": [
+        {
+          "id": "ds_002",
+          "title": "Argentina Goals",
+          "columns": [
+            {
+              "key": "goals_for",
+              "label": "Goals",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "goals_for": 15
+            }
+          ],
+          "provenance": {
+            "generated_sql": "SELECT goals_for FROM analytics.team_stats LIMIT 1",
+            "truncated": false
+          }
+        }
+      ],
+      "charts": [
+        {
+          "id": "ch_002",
+          "type": "kpi_card",
+          "title": "Total Goals",
+          "data_source": "ds_002",
+          "y_key": "goals_for"
+        }
+      ]
+    }
+  },
+  {
+    "id": "viz_04",
+    "category": "visualization_contract",
+    "dataset_revision": "wc2022-43-106-v1",
+    "metric_catalog_version": "v1.0.0",
+    "turns": [
+      "Reject a chart pointing at a missing dataset ID."
+    ],
+    "expected_status": "answered",
+    "expected_chart_contract": {
+      "expect_valid": false,
+      "datasets": [
+        {
+          "id": "ds_003",
+          "title": "Shots",
+          "columns": [
+            {
+              "key": "team_name",
+              "label": "Team",
+              "type": "string"
+            },
+            {
+              "key": "shots",
+              "label": "Shots",
+              "type": "number"
+            }
+          ],
+          "rows": [
+            {
+              "team_name": "France",
+              "shots": 100
+            }
+          ],
+          "provenance": {
+            "generated_sql": "SELECT team_name, shots FROM analytics.team_stats LIMIT 1",
+            "truncated": false
+          }
+        }
+      ],
+      "charts": [
+        {
+          "id": "ch_003",
+          "type": "bar_chart",
+          "title": "Shots by Team",
+          "data_source": "missing_ds",
+          "x_key": "team_name",
+          "y_key": "shots"
+        }
+      ]
+    }
+  }
+]

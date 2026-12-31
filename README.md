@@ -250,7 +250,27 @@ python -m pytest -m encoder
 
 # Tactical retrieval evaluation
 python -m evaluation.tactical_search.run_eval --golden evaluation/tactical_search/golden_queries.json
+
+# Text-to-SQL analyst evaluation (deterministic PR-safe mode, no OpenAI tokens)
+python -m evaluation.text_to_sql.run_eval --mode deterministic --golden evaluation/text_to_sql/pr_golden_cases.json
+
+# Text-to-SQL analyst evaluation (live LLM mode; requires OPENAI_API_KEY and populated DB)
+python -m evaluation.text_to_sql.run_eval --mode live --golden evaluation/text_to_sql/golden_cases.json --output-json eval-text-to-sql-live.json
 ```
+
+### Analyst Tracing & Metrics (Opt-in, Fail-open)
+
+`backend/agents/tracing.py` instruments every LangGraph analyst turn (turn root, entity resolution/routing, LLM calls with token/USD cost from `backend/agents/cost.py`, SQLGlot validation/execution/repair attempts, typed tool calls, and chart validation) and exposes low-cardinality Prometheus metrics (`analyst_turns_total`, `analyst_turn_duration_seconds`, `analyst_sql_validations_total`, `analyst_sql_repairs_total`, `analyst_llm_cost_usd_total`, `analyst_tool_invocations_total`) on `/metrics`.
+
+Tracing is disabled by default and **fail-open**: if a collector is unreachable or unconfigured, chat turns still succeed. Enable it with environment variables:
+
+```dotenv
+ANALYST_TRACING_ENABLED=true
+ANALYST_TRACING_BACKEND=langfuse   # or: otel
+TRACE_LOG_CONTENT=false            # default: hashes user text & omits raw rows; secrets are always redacted
+```
+
+With the `observability` Compose profile running (`docker compose --profile observability up -d`), inspect low-cardinality analyst metrics in Prometheus (`:9090`) and Grafana (`:3002`), or open your configured Langfuse / OTel collector UI for per-turn span trees.
 
 ---
 
