@@ -126,8 +126,9 @@ flowchart TD
 
 - **Grafana Dashboards:** Auto-provisioned dashboards track both **Tactical Search** (`aiops_tactical_search.json`) and **xPass Model Serving** (`aiops_xpass_serving.json`)—comparing `champion` vs `challenger` RPS, `p50`/`p95`/`p99` ONNX inference latency, predicted probability mean/median/spread/heatmaps, FastAPI gateway status & latency, circuit-breaker state (`xpass_scorer` vs `tactical_encoder`), and scrape health.
 - **Prometheus Alerting:** `infrastructure/prometheus/alerting.yml` defines 7 rules across `xpass_serving` and `inference_resilience` (`XPassInferenceLatencyHigh`, `XPassGatewayLatencyHigh`, `XPassGatewayErrorRateHigh`, `XPassMeanProbShift`, `InferenceCircuitBreakerOpen`, `InferenceCircuitBreakerHalfOpenStuck`, `ServiceScrapeDown`) with idle-stack denominator guards and client `alias_not_found` `404` exclusion.
-- **Evaluation Gate:** Automated retrieval evaluation benchmarks golden query sets for Recall, MRR, filter compliance, and cold/warm latency.
-- **CI/CD:** Path-filtered GitHub Actions workflows run backend unit tests, PostgreSQL/`pgvector` migration and role-isolation checks, frontend lint/type-check/build, `encoder-docker-smoke`, `xpass-docker-smoke` (repo-root build, synthetic `champion`/`challenger` ONNX fixtures with distinct probabilities, `/healthz`, `/readyz`, `/v1/predict`, `404`, and `/metrics` checks), `observability-validate` (`promtool` + Grafana JSON validation), and the two-tier retrieval evaluation gate (synthetic PR fixture set + nightly World Cup suite).
+- **Drift Detection & Promotion Gate:** `ml/drift_check.py` computes pure-NumPy feature drift (smoothed PSI for all `12` continuous and `8` binary features, two-sample KS with `D >= 0.05` effect-size gating and `min_samples = 500`) and outcome/calibration metrics (`log_loss`, `brier_score`, 10-bin `ece_10bin`), writing JSON and self-contained HTML reports with inline SVG reliability curves. `ml/promotion_gate.py` runs a paired `@champion`-vs-candidate check on a shared `match_id`-grouped hold-out slice (enforcing a `0.0005` `log_loss` improvement margin plus `brier_score <= 0.001` and `ece_10bin <= 0.005` guardrails, with optional match-level block bootstrap 95% CIs and `--dry-run` by default) and delegates to `ml.promote_xpass.promote()` only when `--apply` is passed.
+- **Evaluation Gates:** Automated retrieval evaluation (`evaluation/tactical_search/`) benchmarks golden query sets for Recall, MRR, filter compliance, and cold/warm latency; the Text-to-SQL evaluation suite (`evaluation/text_to_sql/`) gates execution accuracy, 100% AST safety rejection, clarification accuracy, retry rate, and cost/turn; and `evaluation/benchmarks/` houses reproducible `k6` load tests and FP32 vs. dynamic INT8 ONNX quantization benchmarks.
+- **CI/CD:** Path-filtered GitHub Actions workflows run backend unit tests, PostgreSQL/`pgvector` migration and role-isolation checks, frontend lint/type-check/build, `encoder-docker-smoke`, `xpass-docker-smoke` (repo-root build, synthetic `champion`/`challenger` ONNX fixtures with distinct probabilities, `/healthz`, `/readyz`, `/v1/predict`, `404`, and `/metrics` checks), `observability-validate` (`promtool` + Grafana JSON validation), two-tier eval gates for tactical retrieval (`eval-gate.yml`) and the Text-to-SQL analyst (`text-to-sql-eval-gate.yml`: `20` deterministic PR cases + `60` live LLM cases), and the weekly `xpass-drift-gate.yml` workflow targeting `[self-hosted, soccer-world-cup]`.
 
 ---
 
@@ -263,7 +264,13 @@ python -m evaluation.text_to_sql.run_eval --mode deterministic --golden evaluati
 
 # Text-to-SQL analyst evaluation (live LLM mode; requires OPENAI_API_KEY and populated DB)
 python -m evaluation.text_to_sql.run_eval --mode live --golden evaluation/text_to_sql/golden_cases.json --output-json eval-text-to-sql-live.json
+
+# xPass drift check & paired champion-vs-challenger promotion gate (dry-run by default)
+python -m ml.drift_check --help
+python -m ml.promotion_gate --help
 ```
+
+Reproducible `k6` serving load tests and FP32 vs. dynamic INT8 ONNX quantization scripts live under [evaluation/benchmarks/](evaluation/benchmarks/README.md), with checked-in summaries in [BENCHMARK_REPORT.md](evaluation/benchmarks/BENCHMARK_REPORT.md).
 
 ### Analyst Tracing & Metrics (Opt-in, Fail-open)
 
@@ -285,14 +292,17 @@ With the `observability` Compose profile running (`docker compose --profile obse
 
 ```text
 .
-├── .github/workflows/           # CI and tactical retrieval eval gate
+├── .github/workflows/           # CI, retrieval & Text-to-SQL eval gates, xPass drift/promotion gate
 ├── assets/readme/               # Monochrome SVG diagrams for README
-├── backend/                     # FastAPI, LangGraph agent, SQL gate, tools, inference gateway
+├── backend/                     # FastAPI, LangGraph agent, tracing, SQL gate, tools, gateways
 ├── data/                        # Ingestion pipeline, migrations, metric catalog, scaler artifact
-├── evaluation/tactical_search/  # Golden queries, synthetic PR fixtures, eval runner
-├── frontend/                    # Next.js app (Chat, Compare, Dashboard, visualizations)
+├── evaluation/
+│   ├── benchmarks/              # k6 load tests, FP32 vs. INT8 ONNX benchmark, checked-in results
+│   ├── tactical_search/         # Golden queries, synthetic PR fixtures, eval runner
+│   └── text_to_sql/             # 60-case live & 20-case deterministic PR eval suites
+├── frontend/                    # Next.js app (Chat, Compare, Dashboard, Simulator, visualizations)
 ├── infrastructure/              # Prometheus config/alerting and Grafana dashboards
-├── ml/                          # xPass feature contract, dataset builder, trainer, promoter
+├── ml/                          # xPass features, dataset builder, trainer, promoter, drift & gate
 ├── services/                    # BentoML ONNX microservices & MLflow server
 │   ├── mlflow/                  # Tracking server & Model Registry container
 │   ├── tactical_encoder/        # bge-small-en-v1.5 embedding service (:3001)
