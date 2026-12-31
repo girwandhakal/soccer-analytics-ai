@@ -1,10 +1,11 @@
 # <img src="frontend/src/app/icon.svg" alt="" width="28" height="28" align="absmiddle" /> Soccer Analytics AI
 
-A full-stack soccer analytics platform for the 2022 FIFA World Cup built on [StatsBomb Open Data](https://github.com/hudl/open-data). It combines an agentic natural-language-to-SQL analyst, hybrid vector tactical search, player and team comparisons, and custom exportable dashboards.
+A full-stack soccer analytics & MLOps platform for the 2022 FIFA World Cup built on [StatsBomb Open Data](https://github.com/hudl/open-data). It combines an agentic natural-language-to-SQL analyst, hybrid vector tactical search, an interactive **xPass** pass-completion simulator backed by **MLflow** and **Champion–Challenger ONNX serving**, player/team comparisons, and custom exportable dashboards.
 
 <p>
   <a href="#features">Features</a> ·
   <a href="#architecture">Architecture</a> ·
+  <a href="#benchmarks--results">Benchmarks</a> ·
   <a href="#engineering-overview">Engineering</a> ·
   <a href="#first-time-setup">First-time setup</a> ·
   <a href="#run-locally">Run locally</a>
@@ -15,6 +16,7 @@ A full-stack soccer analytics platform for the 2022 FIFA World Cup built on [Sta
 ## Features
 
 - **Analyst Chat (Text-to-SQL):** Ask statistical or tactical questions in plain English. Multi-turn conversations carry entities and filters across follow-ups, validate generated SQL before execution, recover from query errors, and stream intermediate reasoning steps over SSE.
+- **Interactive xPass Simulator (`/simulator`):** Draw hypothetical passes directly on the pitch, toggle height (`Ground` / `Low` / `High`), delivery type, and pressure, and compare **`V1 | V2 | Both`** (`@challenger` vs `@champion`) live with counterfactual feature contributions and model metadata.
 - **Tactical Possession Search & Replay:** Search World Cup possessions by natural-language description or find structurally similar plays. Results replay on an interactive pitch with event markers and optional StatsBomb 360° freeze frames.
 - **Comparison Workbench:** Compare players and teams side by side with stage and positional cohort filters, per-90 differences, percentile benchmarks, paired shot maps, and radar/pizza charts.
 - **Visualizations:** Structured, validated chart specs rendered with ECharts and D3/SVG—including shot maps, pass networks, pass sonars, pitch heatmaps, xG timelines, quadrant scatters, pizza/radar charts, KPI cards, and tables.
@@ -28,21 +30,39 @@ A full-stack soccer analytics platform for the 2022 FIFA World Cup built on [Sta
 ```mermaid
 %%{init: {'theme': 'neutral'}}%%
 flowchart LR
-    UI["Next.js Web App<br/>ECharts · D3 · pdfmake"] -->|REST / SSE| API["FastAPI Backend"]
+    UI["Next.js Web App<br/>Chat · Compare · /simulator"] -->|REST / SSE| API["FastAPI Backend"]
     API --> Agent["LangGraph Analyst"]
     API --> Search["Hybrid Tactical Search"]
+    API --> XPassGW["xPass Gateway<br/>Circuit Breaker"]
     Agent --> SQL["SQLGlot Gate<br/>Read-only SQL"]
     Agent --> LLM["OpenAI API"]
     Agent --> Search
     Search --> GW["Inference Gateway<br/>Cache & Circuit Breaker"]
     GW --> Cache[("Valkey")]
-    GW --> Encoder["BentoML · ONNX Runtime<br/>bge-small-en-v1.5"]
+    GW --> Encoder["tactical-encoder (:3001)<br/>BentoML · ONNX bge-small"]
+    XPassGW --> Scorer["xpass-scorer (:3003)<br/>BentoML · ONNX LightGBM<br/>@champion & @challenger"]
+    MLflow["MLflow (:5000)<br/>Tracking & Model Registry"] -->|promote + parity check| Scorer
     SQL --> DB[("PostgreSQL + pgvector")]
     Search --> DB
     ETL["Batch Ingestion Pipeline"] --> DB
-    API -.->|metrics| Prom["Prometheus & Grafana"]
+    API -.->|metrics| Prom["Prometheus & Grafana<br/>Dashboards & Alerts"]
     Encoder -.->|metrics| Prom
+    Scorer -.->|metrics| Prom
 ```
+
+---
+
+## Benchmarks & Results
+
+Offline **xPass** model metrics recorded from the exported LightGBM ONNX artifact manifests (`services/xpass_scorer/artifacts/{champion,challenger}/manifest.json`) using 5-fold `match_id`-grouped cross-validation:
+
+| Alias | Model Version | Training Set | Eval Split | Log Loss | Brier | ROC-AUC | PR-AUC | ECE (10-bin) | ONNX Max \|Δ\| |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `@champion` (`V2`) | `soccer-xpass-v4` | WC 2022 (64 matches, 61,895 passes, refit) | 5-fold CV | `0.2442` | `0.0741` | `0.9239` | `0.9819` | `0.0054` | `1.79e-7` |
+| `@challenger` (`V1`) | `soccer-xpass-v2` | External open-data (266 matches, 244,212 passes) | 5-fold CV | `0.2511` | `0.0770` | `0.9242` | `0.9811` | `0.0038` | `1.19e-7` |
+| `@challenger` (`V1`) | `soccer-xpass-v2` | External open-data (266 matches, 244,212 passes) | WC 2022 hold-out (zero-shot) | `0.2390` | `0.0725` | `0.9273` | `0.9828` | `0.0055` | `1.19e-7` |
+
+> **Online latency & retrieval eval:** Run `python -m evaluation.tactical_search.run_eval` against the golden query set or inspect the **xPass Model Serving** Grafana dashboard for live `p50`/`p95`/`p99` ONNX and gateway latency under load.
 
 ---
 
@@ -63,11 +83,12 @@ flowchart LR
   <img src="assets/readme/pitch-diagram.svg" alt="Minimalist black-and-white pitch schematic showing attacking direction normalization and 360 freeze-frame markers" width="100%" />
 </p>
 
-### ML & Retrieval Engineering
+### ML, MLOps & Retrieval Engineering
 
-- **Dual-Index Hybrid Search:** Possessions are indexed in `pgvector` using both dense text embeddings (BGE semantic model served via ONNX) and standardized spatial feature vectors, combined with **Reciprocal Rank Fusion (RRF)** and HNSW indexing.
-- **ONNX Model Serving:** The text encoder is exported to ONNX with checksum verification and served through a dedicated **BentoML** microservice with dynamic batching and health/readiness probes.
-- **Resilience & Graceful Degradation:** An inference gateway wraps encoder calls with **Valkey** caching and a circuit breaker. If the encoder is unavailable, search falls back automatically to PostgreSQL full-text search (`tsvector` + GIN).
+- **xPass Pipeline & MLflow Registry:** Shared 20-feature open-play pass contract (`ml/xpass_features.py`), external `hudl/open-data` extractor with hard World Cup 2022 hold-out guards (`ml/build_xpass_dataset.py`), dual-mode LightGBM trainer with 5-fold `match_id`-grouped CV (`ml/train_xpass.py`), and containerized **MLflow** Tracking Server & Model Registry (`services/mlflow/`, Compose `mlops` profile backed by PostgreSQL).
+- **Champion–Challenger ONNX Serving:** `xpass-scorer` (`services/xpass_scorer/`, port `3003`) serves both `@champion` and `@challenger` from a single lightweight BentoML + ONNX Runtime container using alias-scoped artifact mounts (`artifacts/{champion,challenger}/`) with SHA-256 manifest verification. Promotion (`ml/promote_xpass.py`) verifies ONNX parity before flipping aliases—no image rebuild required. Local feature contributions use counterfactual perturbations inside ONNX Runtime without shipping `shap` in the serving image.
+- **Dual-Index Hybrid Search:** Possessions are indexed in `pgvector` using both dense text embeddings (`bge-small-en-v1.5` served via ONNX in `tactical-encoder`, port `3001`) and standardized spatial feature vectors, combined with **Reciprocal Rank Fusion (RRF)** and HNSW indexing.
+- **Resilience & Graceful Degradation:** Inference gateways isolate `tactical_encoder` and `xpass_scorer` with separate **circuit-breaker** Prometheus labels and timeouts. Search adds **Valkey** caching with automatic fallback to PostgreSQL full-text search (`tsvector` + GIN); the xPass proxy (`GET /api/v1/xpass/models`, `POST /api/v1/xpass/predict`) returns `404` for unknown aliases without tripping the breaker.
 - **Metric Re-ranking:** Explicit requests for fastest, longest, highest-xG, or pass-count plays reorder candidate matches using underlying event statistics.
 
 ### Agentic AI & SQL Safety
@@ -96,9 +117,10 @@ flowchart TD
 
 ### Observability, Evaluation & CI
 
-- **Monitoring:** Prometheus scrapes FastAPI and BentoML endpoints into a pre-provisioned Grafana dashboard tracking request rate, stage latency, cache hit ratio, encoder batch sizes, and circuit breaker state.
+- **Grafana Dashboards:** Auto-provisioned dashboards track both **Tactical Search** (`aiops_tactical_search.json`) and **xPass Model Serving** (`aiops_xpass_serving.json`)—comparing `champion` vs `challenger` RPS, `p50`/`p95`/`p99` ONNX inference latency, predicted probability mean/median/spread/heatmaps, FastAPI gateway status & latency, circuit-breaker state (`xpass_scorer` vs `tactical_encoder`), and scrape health.
+- **Prometheus Alerting:** `infrastructure/prometheus/alerting.yml` defines 7 rules across `xpass_serving` and `inference_resilience` (`XPassInferenceLatencyHigh`, `XPassGatewayLatencyHigh`, `XPassGatewayErrorRateHigh`, `XPassMeanProbShift`, `InferenceCircuitBreakerOpen`, `InferenceCircuitBreakerHalfOpenStuck`, `ServiceScrapeDown`) with idle-stack denominator guards and client `alias_not_found` `404` exclusion.
 - **Evaluation Gate:** Automated retrieval evaluation benchmarks golden query sets for Recall, MRR, filter compliance, and cold/warm latency.
-- **CI/CD:** Path-filtered GitHub Actions workflows run backend unit tests, PostgreSQL/`pgvector` migration and role-isolation checks, frontend lint/type-check/build, Docker encoder smoke tests, and a two-tier retrieval evaluation gate (synthetic PR fixture set + full World Cup nightly suite).
+- **CI/CD:** Path-filtered GitHub Actions workflows run backend unit tests, PostgreSQL/`pgvector` migration and role-isolation checks, frontend lint/type-check/build, `encoder-docker-smoke`, `xpass-docker-smoke` (repo-root build, synthetic `champion`/`challenger` ONNX fixtures with distinct probabilities, `/healthz`, `/readyz`, `/v1/predict`, `404`, and `/metrics` checks), `observability-validate` (`promtool` + Grafana JSON validation), and the two-tier retrieval evaluation gate (synthetic PR fixture set + nightly World Cup suite).
 
 ---
 
@@ -109,8 +131,8 @@ flowchart TD
 | **Frontend** | Next.js, React, TypeScript, Tailwind CSS, `assistant-ui`, ECharts, D3, `react-grid-layout`, `pdfmake`, Zustand |
 | **Backend & Agents** | Python, FastAPI, Pydantic, LangGraph, OpenAI API, SQLGlot, `psycopg` |
 | **Data & Vector Store** | PostgreSQL with `pgvector` (HNSW, `tsvector`/GIN), StatsBomb Open Data |
-| **ML Serving & Cache** | BentoML, ONNX Runtime, `BAAI/bge-small-en-v1.5`, NumPy, `scikit-learn`, Valkey |
-| **Observability & CI** | Prometheus, Grafana, Docker Compose, GitHub Actions, `pytest` |
+| **ML, MLOps & Serving** | LightGBM, MLflow (Tracking & Registry), BentoML (`xpass-scorer`, `tactical-encoder`), ONNX Runtime, `BAAI/bge-small-en-v1.5`, NumPy, `scikit-learn`, Valkey |
+| **Observability & CI** | Prometheus (scraping + alerting rules), `promtool`, Grafana, Docker Compose, GitHub Actions, `pytest` |
 
 ---
 
@@ -134,7 +156,7 @@ cd frontend
 npm run dev
 ```
 
-Open [the app](http://localhost:3000). Check the database connection at [API health](http://127.0.0.1:8000/api/v1/health).
+Open [the app](http://localhost:3000) or jump straight to the [xPass Simulator](http://localhost:3000/simulator). Check service health at [API health](http://127.0.0.1:8000/api/v1/health). With Compose profiles running, MLflow is at [`:5000`](http://127.0.0.1:5000), Prometheus at [`:9090`](http://127.0.0.1:9090), and Grafana at [`:3002`](http://127.0.0.1:3002).
 
 ---
 
@@ -156,10 +178,10 @@ Copy-Item .env.example .env
 docker compose up -d
 ```
 
-Add your `OPENAI_API_KEY` to `.env`. To also start the BentoML encoder and Prometheus/Grafana stack:
+Add your `OPENAI_API_KEY` to `.env`. To also start the BentoML services (`tactical-encoder` and `xpass-scorer`), MLflow, and Prometheus/Grafana stack:
 
 ```powershell
-docker compose --profile serving --profile observability up -d
+docker compose --profile serving --profile mlops --profile observability up -d
 ```
 
 ### Option B · Local PostgreSQL
@@ -190,6 +212,16 @@ python -m data.ingestion.migrate
 python -m data.ingestion.load_raw
 python -m data.ingestion.load_core
 python -m data.ingestion.build_analytics
+```
+
+### Train & promote xPass models (optional)
+
+With MLflow running (`--profile mlops`), train, log, and promote `soccer-xpass` models with ONNX parity verification:
+
+```powershell
+python -m ml.build_xpass_dataset          # optional external hudl/open-data (WC 2022 excluded)
+python -m ml.train_xpass --dataset wc2022
+python -m ml.promote_xpass --version <N> --alias champion
 ```
 
 ### Build tactical sequence embeddings (optional)
@@ -232,8 +264,12 @@ python -m evaluation.tactical_search.run_eval --golden evaluation/tactical_searc
 ├── data/                        # Ingestion pipeline, migrations, metric catalog, scaler artifact
 ├── evaluation/tactical_search/  # Golden queries, synthetic PR fixtures, eval runner
 ├── frontend/                    # Next.js app (Chat, Compare, Dashboard, visualizations)
-├── infrastructure/              # Prometheus config and Grafana dashboard
-├── services/tactical_encoder/   # BentoML + ONNX Runtime embedding service
+├── infrastructure/              # Prometheus config/alerting and Grafana dashboards
+├── ml/                          # xPass feature contract, dataset builder, trainer, promoter
+├── services/                    # BentoML ONNX microservices & MLflow server
+│   ├── mlflow/                  # Tracking server & Model Registry container
+│   ├── tactical_encoder/        # bge-small-en-v1.5 embedding service (:3001)
+│   └── xpass_scorer/            # Champion/Challenger xPass service (:3003)
 ├── tests/                       # Unit, integration, encoder, and eval tests
 ├── docker-compose.yml           # Local data, serving, and observability services
 ├── ARCHITECTURE.md              # Architecture and service contracts
